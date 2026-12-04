@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -60,6 +61,18 @@ func TestRunNewCommandWithDefaults(t *testing.T) {
 		if _, err := os.Stat(file); err != nil {
 			t.Errorf("expected file missing: %s (%v)", file, err)
 		}
+	}
+
+	goModBytes, err := os.ReadFile("demo-app/go.mod")
+	if err != nil {
+		t.Fatalf("failed reading generated go.mod: %v", err)
+	}
+	goMod := string(goModBytes)
+	if strings.Contains(goMod, "replace ") {
+		t.Errorf("generated go.mod must not contain local replace directive by default, got:\n%s", goMod)
+	}
+	if !strings.Contains(goMod, "require github.com/ishubhamsingh2e/bourbon v"+Version) {
+		t.Errorf("generated go.mod missing expected bourbon requirement v%s, got:\n%s", Version, goMod)
 	}
 }
 

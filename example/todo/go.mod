@@ -2,7 +2,7 @@ module todo
 
 go 1.25.7
 
-require github.com/ishubhamsingh2e/bourbon v0.1.0
+require github.com/ishubhamsingh2e/bourbon v0.0.1
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect

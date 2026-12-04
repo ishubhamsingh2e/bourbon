@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const Version = "0.1.0"
+const Version = "0.0.1"
 
 // NewRootCmd constructs the primary Bourbon CLI root command.
 func NewRootCmd() *cobra.Command {

@@ -12,54 +12,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func findLocalBourbonRoot(fromDir string) string {
-	if root := os.Getenv("BOURBON_ROOT"); root != "" {
-		if abs, err := filepath.Abs(root); err == nil {
-			return abs
-		}
-	}
-
-	dir, err := filepath.Abs(fromDir)
-	if err != nil {
-		return ""
-	}
-	for {
-		modPath := filepath.Join(dir, "go.mod")
-		if data, err := os.ReadFile(modPath); err == nil {
-			lines := strings.Split(string(data), "\n")
-			if len(lines) > 0 && strings.TrimSpace(lines[0]) == "module github.com/ishubhamsingh2e/bourbon" {
-				return dir
-			}
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-
-	// Check directory of running executable
-	if exePath, err := os.Executable(); err == nil {
-		exeDir := filepath.Dir(exePath)
-		for {
-			modPath := filepath.Join(exeDir, "go.mod")
-			if data, err := os.ReadFile(modPath); err == nil {
-				lines := strings.Split(string(data), "\n")
-				if len(lines) > 0 && strings.TrimSpace(lines[0]) == "module github.com/ishubhamsingh2e/bourbon" {
-					return exeDir
-				}
-			}
-			parent := filepath.Dir(exeDir)
-			if parent == exeDir {
-				break
-			}
-			exeDir = parent
-		}
-	}
-
-	return ""
-}
-
 func newNewCmd() *cobra.Command {
 	var (
 		profile     string
@@ -159,11 +111,11 @@ func newNewCmd() *cobra.Command {
 			_ = os.WriteFile(filepath.Join(targetDir, ".env.example"), []byte(envContent), 0644)
 
 			// 7. Write go.mod
-			goModContent := fmt.Sprintf("module %s\n\ngo 1.23\n\nrequire github.com/ishubhamsingh2e/bourbon v%s\n", module, Version)
-			absTarget, _ := filepath.Abs(targetDir)
-			if localRoot := findLocalBourbonRoot(absTarget); localRoot != "" && localRoot != absTarget {
-				if rel, err := filepath.Rel(absTarget, localRoot); err == nil {
-					goModContent += fmt.Sprintf("\nreplace github.com/ishubhamsingh2e/bourbon => %s\n", rel)
+			goModContent := fmt.Sprintf("module %s\n\ngo 1.25.7\n\nrequire github.com/ishubhamsingh2e/bourbon v%s\n", module, Version)
+			// ponytail: explicit BOURBON_ROOT opt-in only; auto-detecting local clones leaks machine-specific replace directives
+			if root := os.Getenv("BOURBON_ROOT"); root != "" {
+				if absRoot, err := filepath.Abs(root); err == nil {
+					goModContent += fmt.Sprintf("\nreplace github.com/ishubhamsingh2e/bourbon => %s\n", absRoot)
 				}
 			}
 
