@@ -1,0 +1,31 @@
+{{extends "layouts/base.html"}}
+<h1>Edit Todo</h1>
+
+{{if .Error}}<p role="alert"><strong>{{.Error}}</strong></p>{{end}}
+
+<form method="POST" action="/todos/{{.Todo.ID}}/update" class="stack">
+  <label class="field">
+    <span>Title</span>
+    <input type="text" name="title" value="{{.Todo.Title}}" required>
+  </label>
+  <label class="field">
+    <span>Description</span>
+    <textarea name="description" rows="4">{{.Todo.Description}}</textarea>
+  </label>
+  <label class="field">
+    <span>Priority</span>
+    <select name="priority">
+      <option value="low" {{if eq .Todo.Priority "low" }}selected{{end}}>low</option>
+      <option value="medium" {{if eq .Todo.Priority "medium" }}selected{{end}}>medium</option>
+      <option value="high" {{if eq .Todo.Priority "high" }}selected{{end}}>high</option>
+    </select>
+  </label>
+  <label class="row">
+    <input type="checkbox" name="completed" value="true" {{if .Todo.Completed}}checked{{end}}>
+    <span>Completed</span>
+  </label>
+  <div class="row">
+    <button type="submit">Save Changes</button>
+    <a href="/todos/{{.Todo.ID}}">Cancel</a>
+  </div>
+</form>

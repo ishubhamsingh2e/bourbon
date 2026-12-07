@@ -1,0 +1,41 @@
+{{extends "layouts/base.html"}}
+<div class="spread">
+  <h1>Store Catalog</h1>
+  <small>Cache: {{.CacheStatus}}</small>
+</div>
+
+<form method="GET" action="/" class="row">
+  <input type="text" name="q" value="{{.Search}}" placeholder="Search products...">
+  <select name="category">
+    <option value="">All Categories</option>
+    <option value="home" {{if eq .Category "home"}}selected{{end}}>home</option>
+    <option value="stationery" {{if eq .Category "stationery"}}selected{{end}}>stationery</option>
+    <option value="accessories" {{if eq .Category "accessories"}}selected{{end}}>accessories</option>
+    <option value="general" {{if eq .Category "general"}}selected{{end}}>general</option>
+  </select>
+  <button type="submit">Filter</button>
+  <a href="/">Reset</a>
+</form>
+
+{{if .Products}}
+<div class="grid">
+  {{range .Products}}
+  <article class="stack">
+    {{if .ImageURL}}<img src="{{.ImageURL}}" alt="{{.Name}}" class="thumb">{{end}}
+    <h3><a href="/products/{{.ID}}">{{.Name}}</a></h3>
+    <p>{{.Description}}</p>
+    <div class="row">
+      <strong>{{.FormattedPrice}}</strong>
+      <small>Stock: {{.Stock}}</small>
+    </div>
+    <form method="POST" action="/cart/add" class="row">
+      <input type="hidden" name="product_id" value="{{.ID}}">
+      <input type="number" name="quantity" value="1" min="1" max="{{.Stock}}">
+      <button type="submit" {{if le .Stock 0}}disabled{{end}}>Add to Cart</button>
+    </form>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<p>No products matched your filters.</p>
+{{end}}

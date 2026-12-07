@@ -1,0 +1,40 @@
+{{extends "layouts/base.html"}}
+<h1>Edit Product: {{.Product.Name}}</h1>
+
+{{if .Error}}<p role="alert"><strong>{{.Error}}</strong></p>{{end}}
+
+<form method="POST" action="/admin/products/{{.Product.ID}}/update" enctype="multipart/form-data" class="stack">
+  <label class="field">
+    <span>Name</span>
+    <input type="text" name="name" value="{{.Product.Name}}" required>
+  </label>
+  <label class="field">
+    <span>Description</span>
+    <textarea name="description" rows="3">{{.Product.Description}}</textarea>
+  </label>
+  <label class="field">
+    <span>Category</span>
+    <input type="text" name="category" value="{{.Product.Category}}">
+  </label>
+  <label class="field">
+    <span>Price (cents)</span>
+    <input type="number" name="price_cents" value="{{.Product.PriceCents}}" min="1" required>
+  </label>
+  <label class="field">
+    <span>Stock</span>
+    <input type="number" name="stock" value="{{.Product.Stock}}" min="0" required>
+  </label>
+  {{if .Product.ImageURL}}
+  <div>
+    <img src="{{.Product.ImageURL}}" alt="{{.Product.Name}}" class="thumb">
+  </div>
+  {{end}}
+  <label class="field">
+    <span>Replace Product Image</span>
+    <input type="file" name="image" accept="image/*">
+  </label>
+  <div class="row">
+    <button type="submit">Save Changes</button>
+    <a href="/admin/products">Cancel</a>
+  </div>
+</form>

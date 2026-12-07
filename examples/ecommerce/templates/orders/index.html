@@ -1,0 +1,23 @@
+{{extends "layouts/base.html"}}
+<h1>My Orders</h1>
+
+{{if .Orders}}
+<div class="stack">
+  {{range .Orders}}
+  <section class="stack">
+    <div class="spread">
+      <strong>Order #{{.ID}} ({{.Status}})</strong>
+      <span>Total: {{.FormattedTotal}}</span>
+    </div>
+    <ul>
+      {{range .Items}}
+      <li>{{.ProductName}} x {{.Quantity}} ({{.LineTotalFormatted}})</li>
+      {{end}}
+    </ul>
+    <hr>
+  </section>
+  {{end}}
+</div>
+{{else}}
+<p>No orders placed yet. <a href="/">Start shopping</a>.</p>
+{{end}}

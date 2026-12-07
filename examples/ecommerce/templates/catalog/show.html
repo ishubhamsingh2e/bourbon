@@ -1,0 +1,22 @@
+{{extends "layouts/base.html"}}
+<h1>{{.Product.Name}}</h1>
+
+{{if .Product.ImageURL}}
+<div>
+  <img src="{{.Product.ImageURL}}" alt="{{.Product.Name}}" class="thumb">
+</div>
+{{end}}
+
+<div class="stack">
+  <p>{{.Product.Description}}</p>
+  <p><strong>Category:</strong> {{.Product.Category}}</p>
+  <p><strong>Price:</strong> {{.Product.FormattedPrice}}</p>
+  <p><strong>In Stock:</strong> {{.Product.Stock}}</p>
+</div>
+
+<form method="POST" action="/cart/add" class="row">
+  <input type="hidden" name="product_id" value="{{.Product.ID}}">
+  <input type="number" name="quantity" value="1" min="1">
+  <button type="submit" {{if le .Product.Stock 0}}disabled{{end}}>Add to Cart</button>
+  <a href="/">Back to Catalog</a>
+</form>

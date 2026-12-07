@@ -1,0 +1,26 @@
+{{extends "layouts/base.html"}}
+<div class="spread">
+  <h1>Admin Product Catalog</h1>
+  <a href="/admin/products/new">Add Product</a>
+</div>
+
+{{if .Products}}
+<div class="stack">
+  {{range .Products}}
+  <div class="spread">
+    <div class="stack">
+      <strong>{{.Name}} ({{.FormattedPrice}})</strong>
+      <small>Category: {{.Category}} | Stock: {{.Stock}}{{if .ImageURL}} | Image: {{.ImageURL}}{{end}}</small>
+    </div>
+    <div class="row">
+      <a href="/admin/products/{{.ID}}/edit">Edit</a>
+      <form method="POST" action="/admin/products/{{.ID}}/delete">
+        <button type="submit">Delete</button>
+      </form>
+    </div>
+  </div>
+  {{end}}
+</div>
+{{else}}
+<p>No products created yet.</p>
+{{end}}

@@ -1,0 +1,10 @@
+version: 1
+name: todo
+profile: web
+structure: feature
+entrypoint: "."
+migrations_dir: "db/migrations"
+routes_file: "internal/modules/todos/routes.go"
+db: sqlite
+cache: none
+auth: none

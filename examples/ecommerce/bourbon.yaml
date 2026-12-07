@@ -1,0 +1,10 @@
+version: 1
+name: ecommerce
+profile: fullstack
+structure: feature
+entrypoint: "."
+migrations_dir: "db/migrations"
+routes_file: "main.go"
+db: sqlite
+cache: memory
+auth: session

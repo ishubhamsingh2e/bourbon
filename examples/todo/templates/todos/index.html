@@ -1,0 +1,63 @@
+{{extends "layouts/base.html"}}
+<h1>Todos ({{.Count}})</h1>
+
+<div class="nav">
+  <div class="row">
+    <span>Filter:</span>
+    <a href="/todos?status=all">All</a>
+    <a href="/todos?status=pending">Pending</a>
+    <a href="/todos?status=done">Done</a>
+  </div>
+
+  <form method="POST" action="/todos" class="row">
+    <input type="text" name="title" placeholder="Quick add todo title..." required>
+    <select name="priority">
+      <option value="low">low</option>
+      <option value="medium" selected>medium</option>
+      <option value="high">high</option>
+    </select>
+    <button type="submit">Add</button>
+  </form>
+</div>
+
+{{if .Todos}}
+<table>
+  <thead>
+    <tr>
+      <th>Title</th>
+      <th>Priority</th>
+      <th>Status</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {{range .Todos}}
+    <tr>
+      <td>
+        <div class="stack">
+          <a href="/todos/{{.ID}}">
+            {{if .Completed}}<s>{{.Title}}</s>{{else}}{{.Title}}{{end}}
+          </a>
+          {{if .Description}}<small>{{.Description}}</small>{{end}}
+        </div>
+      </td>
+      <td>{{.Priority}}</td>
+      <td>{{if .Completed}}done{{else}}pending{{end}}</td>
+      <td>
+        <div class="row">
+          <form method="POST" action="/todos/{{.ID}}/toggle">
+            <button type="submit">{{if .Completed}}Mark Pending{{else}}Mark Done{{end}}</button>
+          </form>
+          <a href="/todos/{{.ID}}/edit">Edit</a>
+          <form method="POST" action="/todos/{{.ID}}/delete">
+            <button type="submit">Delete</button>
+          </form>
+        </div>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{else}}
+<p>No todos found for this filter. Add one above.</p>
+{{end}}

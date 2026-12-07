@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.PageTitle}}</title>
+  <link rel="stylesheet" href="/static/layout.css">
+</head>
+
+<body>
+  <div class="container">
+    <header class="nav">
+      <strong><a href="/todos">Bourbon Todo</a></strong>
+      <nav class="row">
+        <a href="/todos">All Todos</a>
+        <a href="/todos/new">New Todo</a>
+      </nav>
+    </header>
+    <main class="stack">
+      {{content}}
+    </main>
+  </div>
+</body>
+
+</html>

@@ -1,0 +1,21 @@
+{{extends "layouts/base.html"}}
+<h1>Login</h1>
+
+{{if .Error}}<p role="alert"><strong>{{.Error}}</strong></p>{{end}}
+
+<form method="POST" action="/login" class="stack">
+  <label class="field">
+    <span>Email</span>
+    <input type="email" name="email" value="{{.Email}}" required>
+  </label>
+  <label class="field">
+    <span>Password</span>
+    <input type="password" name="password" required>
+  </label>
+  <div class="row">
+    <button type="submit">Sign In</button>
+    <a href="/register">Create an account</a>
+  </div>
+</form>
+
+<p><small>Demo admin: admin@shop.local / admin1234 | Demo buyer: buyer@shop.local / customer1234</small></p>

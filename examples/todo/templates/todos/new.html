@@ -1,0 +1,27 @@
+{{extends "layouts/base.html"}}
+<h1>Create Todo</h1>
+
+{{if .Error}}<p role="alert"><strong>{{.Error}}</strong></p>{{end}}
+
+<form method="POST" action="/todos" class="stack">
+  <label class="field">
+    <span>Title</span>
+    <input type="text" name="title" value="{{.TitleValue}}" required>
+  </label>
+  <label class="field">
+    <span>Description</span>
+    <textarea name="description" rows="4">{{.Description}}</textarea>
+  </label>
+  <label class="field">
+    <span>Priority</span>
+    <select name="priority">
+      <option value="low" {{if eq .Priority "low"}}selected{{end}}>low</option>
+      <option value="medium" {{if eq .Priority "medium"}}selected{{end}}>medium</option>
+      <option value="high" {{if eq .Priority "high"}}selected{{end}}>high</option>
+    </select>
+  </label>
+  <div class="row">
+    <button type="submit">Create Todo</button>
+    <a href="/todos">Cancel</a>
+  </div>
+</form>

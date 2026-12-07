@@ -1,0 +1,23 @@
+{{extends "layouts/base.html"}}
+<h1>Register Account</h1>
+
+{{if .Error}}<p role="alert"><strong>{{.Error}}</strong></p>{{end}}
+
+<form method="POST" action="/register" class="stack">
+  <label class="field">
+    <span>Name</span>
+    <input type="text" name="name" value="{{.Name}}" required>
+  </label>
+  <label class="field">
+    <span>Email</span>
+    <input type="email" name="email" value="{{.Email}}" required>
+  </label>
+  <label class="field">
+    <span>Password</span>
+    <input type="password" name="password" minlength="6" required>
+  </label>
+  <div class="row">
+    <button type="submit">Register</button>
+    <a href="/login">Already registered?</a>
+  </div>
+</form>

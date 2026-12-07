@@ -1,0 +1,35 @@
+{{extends "layouts/base.html"}}
+<h1>Add Product</h1>
+
+{{if .Error}}<p role="alert"><strong>{{.Error}}</strong></p>{{end}}
+
+<form method="POST" action="/admin/products" enctype="multipart/form-data" class="stack">
+  <label class="field">
+    <span>Name</span>
+    <input type="text" name="name" required>
+  </label>
+  <label class="field">
+    <span>Description</span>
+    <textarea name="description" rows="3"></textarea>
+  </label>
+  <label class="field">
+    <span>Category</span>
+    <input type="text" name="category" value="general">
+  </label>
+  <label class="field">
+    <span>Price (cents)</span>
+    <input type="number" name="price_cents" value="1500" min="1" required>
+  </label>
+  <label class="field">
+    <span>Stock</span>
+    <input type="number" name="stock" value="10" min="0" required>
+  </label>
+  <label class="field">
+    <span>Product Image (stored on disk via storage/localfs)</span>
+    <input type="file" name="image" accept="image/*">
+  </label>
+  <div class="row">
+    <button type="submit">Create Product</button>
+    <a href="/admin/products">Cancel</a>
+  </div>
+</form>

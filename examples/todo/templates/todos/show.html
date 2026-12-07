@@ -1,0 +1,20 @@
+{{extends "layouts/base.html"}}
+<h1>{{.Todo.Title}}</h1>
+
+<div class="stack">
+  <p><strong>Status:</strong> {{if .Todo.Completed}}Done{{else}}Pending{{end}}</p>
+  <p><strong>Priority:</strong> {{.Todo.Priority}}</p>
+  <p><strong>Description:</strong> {{if .Todo.Description}}{{.Todo.Description}}{{else}}(none){{end}}</p>
+  <p><small>Created: {{formatDate "2006-01-02 15:04" .Todo.CreatedAt}}</small></p>
+</div>
+
+<div class="row">
+  <form method="POST" action="/todos/{{.Todo.ID}}/toggle">
+    <button type="submit">{{if .Todo.Completed}}Mark Pending{{else}}Mark Done{{end}}</button>
+  </form>
+  <a href="/todos/{{.Todo.ID}}/edit">Edit</a>
+  <form method="POST" action="/todos/{{.Todo.ID}}/delete">
+    <button type="submit">Delete</button>
+  </form>
+  <a href="/todos">Back to List</a>
+</div>
