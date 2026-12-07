@@ -1,0 +1,54 @@
+---
+title: MySQL
+description: Configure adapters/mysql for MySQL and MariaDB with pool tuning, read replicas, and named connections.
+icon: Database
+---
+
+`adapters/mysql` integrates MySQL and MariaDB pools with `database.DB` and `database.Driver`.
+
+## Installation
+
+```bash
+go get github.com/ishubhamsingh2e/bourbon/adapters/mysql
+```
+
+## Configuration
+
+Include `?parseTime=true` in your DSN so `DATETIME` and `TIMESTAMP` columns scan directly into `time.Time`:
+
+```go
+import (
+	"time"
+	"github.com/ishubhamsingh2e/bourbon/adapters/mysql"
+)
+
+db, err := mysql.Open(mysql.Config{
+	DSN:             "app_user:secret@tcp(127.0.0.1:3306)/orders_prod?parseTime=true",
+	MaxOpenConns:    25,
+	MaxIdleConns:    10,
+	ConnMaxLifetime: 30 * time.Minute,
+	ConnMaxIdleTime: 5 * time.Minute,
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+```
+
+### Environment Configuration (`.env`)
+
+```dotenv
+DB_DRIVER=mysql
+DATABASE_URL=root:root@tcp(localhost:3306)/orders_dev?parseTime=true
+```
+
+## Read Replica & Named Routing
+
+Attach a read replica pool or register secondary pools on `*mysql.DB`:
+
+```go
+db.SetReplica(readReplicaSQLDB)
+db.RegisterConnection("reporting", reportingSQLDB)
+
+rows, err := db.Replica().Query(ctx, "SELECT id, total FROM orders LIMIT 50")
+```

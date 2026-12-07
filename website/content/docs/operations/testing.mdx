@@ -1,0 +1,48 @@
+---
+title: Testing
+description: Write fast integration tests with testutil.TestApp, ephemeral SQLite, and direct ServeHTTP unit helpers.
+icon: FlaskConical
+---
+
+`framework/testing/testutil` boots your real `core.App` over an ephemeral `127.0.0.1:0` listener using the configured `core.HTTPDriver` (`net/http` by default) and gives you fluent assertions without manual boilerplate.
+
+## Fluent Integration Tests with `testutil.TestApp`
+
+```go title="main_test.go"
+func TestUsersAPI(t *testing.T) {
+	ta := testutil.NewTestApp(t, core.WithStandardErrors(slog.Default()))
+	registerRoutes(ta.App.Router())
+
+	ta.Client().
+		PostJSON("/api/users", map[string]string{
+			"email": "alice@example.com",
+			"name":  "Alice",
+		}).
+		AssertStatus(201).
+		AssertHeaderNotEmpty("Content-Type").
+		AssertJSONPath("email", "alice@example.com")
+
+	ta.Client().
+		Get("/api/users").
+		AssertStatus(200).
+		AssertBodyContains("alice@example.com")
+}
+```
+
+## Zero-Socket Unit Dispatch (`ServeHTTP`)
+
+For pure unit tests with no TCP port binding at all, invoke `app.ServeHTTP(rec, req)` directly:
+
+```go
+req := httptest.NewRequest("GET", "/healthz", nil)
+rec := httptest.NewRecorder()
+
+app.ServeHTTP(rec, req)
+if rec.Code != 200 {
+	t.Fatalf("unexpected status: %d", rec.Code)
+}
+```
+
+## Contract & Adapter Verification
+
+Every storage/database/HTTP/auth adapter (`adapters/sqlite`, `adapters/postgres`, `adapters/mysql`, `adapters/fasthttp`, `adapters/jwt`) can be verified continuously against Bourbon’s shared interface compliance suites in `framework/testing/contracts`.

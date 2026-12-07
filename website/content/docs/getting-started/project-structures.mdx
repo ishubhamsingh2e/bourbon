@@ -1,0 +1,136 @@
+---
+title: Layouts
+description: Compare feature, layered, hexagonal, and minimal layouts and see how bourbon make resolves generated components.
+icon: FolderTree
+---
+
+Rather than locking teams into one directory tree, Bourbon supports four first-class architecture presets tracked in `bourbon.yaml` so your codebase layout stays consistent as modules grow.
+
+## Presets at a Glance
+
+| Structure | Ideal For | Source Directory (`paths.source_dir`) | Generator Example (`bourbon make app orders`) |
+| --- | --- | --- | --- |
+| `feature` | Full-stack apps & growing APIs | `internal/modules` | `internal/modules/orders/{controller,service,repository,model,routes,orders_test}.go` |
+| `layered` | Traditional MVC teams | `controllers` | `controllers/orders_controller.go`, `services/`, `repositories/`, `models/`, `routes/` |
+| `hexagonal` | Complex business domains | `internal/adapters/http` | `internal/domain/`, `internal/application/`, `internal/adapters/{http,repository}/` |
+| `minimal` | Single-purpose microservices | `internal` | `internal/handlers/orders.go`, `internal/routes.go` |
+
+## Directory Trees
+
+<Tabs items={['Feature (Default)', 'Layered', 'Hexagonal', 'Minimal']}>
+<Tab value="Feature (Default)">
+Each domain capability owns its HTTP controller, business service, SQL repository, domain model, routes, and integration tests side by side:
+
+<Files>
+  <Folder name="orders-api" defaultOpen>
+    <File name="bourbon.yaml" />
+    <File name="main.go" />
+    <File name="main_test.go" />
+    <Folder name="config">
+      <File name="settings.go" />
+    </Folder>
+    <Folder name="db/migrations">
+      <File name="20260819000000_create_users_table.go" />
+    </Folder>
+    <Folder name="internal" defaultOpen>
+      <Folder name="platform">
+        <File name="container.go" />
+      </Folder>
+      <Folder name="modules/users" defaultOpen>
+        <File name="controller.go" />
+        <File name="service.go" />
+        <File name="repository.go" />
+        <File name="model.go" />
+        <File name="routes.go" />
+      </Folder>
+    </Folder>
+  </Folder>
+</Files>
+</Tab>
+
+<Tab value="Layered">
+Separates technical responsibilities across top-level packages by architectural layer (`controllers`, `services`, `repositories`, `models`, `routes`):
+
+<Files>
+  <Folder name="orders-api" defaultOpen>
+    <File name="bourbon.yaml" />
+    <File name="main.go" />
+    <Folder name="controllers">
+      <File name="users_controller.go" />
+    </Folder>
+    <Folder name="services">
+      <File name="users_service.go" />
+    </Folder>
+    <Folder name="repositories">
+      <File name="users_repository.go" />
+    </Folder>
+    <Folder name="models">
+      <File name="user.go" />
+    </Folder>
+    <Folder name="routes">
+      <File name="routes.go" />
+    </Folder>
+  </Folder>
+</Files>
+</Tab>
+
+<Tab value="Hexagonal">
+Isolates domain entities and application use-cases from HTTP transport and persistence adapters:
+
+<Files>
+  <Folder name="orders-api" defaultOpen>
+    <File name="bourbon.yaml" />
+    <File name="main.go" />
+    <Folder name="internal" defaultOpen>
+      <Folder name="domain">
+        <File name="user.go" />
+      </Folder>
+      <Folder name="application">
+        <File name="user_service.go" />
+      </Folder>
+      <Folder name="adapters" defaultOpen>
+        <Folder name="http">
+          <File name="user_handler.go" />
+          <File name="routes.go" />
+        </Folder>
+        <Folder name="repository">
+          <File name="user_repo.go" />
+        </Folder>
+      </Folder>
+    </Folder>
+  </Folder>
+</Files>
+</Tab>
+
+<Tab value="Minimal">
+Lean layout for webhooks, edge gateways, and compact internal APIs:
+
+<Files>
+  <Folder name="edge-proxy" defaultOpen>
+    <File name="bourbon.yaml" />
+    <File name="main.go" />
+    <Folder name="internal" defaultOpen>
+      <Folder name="handlers">
+        <File name="users.go" />
+      </Folder>
+      <File name="routes.go" />
+    </Folder>
+  </Folder>
+</Files>
+</Tab>
+</Tabs>
+
+## Generating a Complete Vertical Slice
+
+Once `bourbon.yaml` exists, add a new resource module in one command:
+
+```bash
+bourbon make app billing
+```
+
+Or generate a single file and inspect/override its target destination:
+
+```bash
+bourbon make service inventory --to internal/inventory --pkg inventory
+bourbon project info
+```

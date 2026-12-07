@@ -1,0 +1,47 @@
+---
+title: Overview
+description: Isolate external database drivers and token providers in standalone Go adapter modules while keeping framework/ zero-dependency.
+icon: Plug
+---
+
+Bourbon keeps `framework/` strictly free of concrete database drivers and third-party token libraries. Every external driver lives in its own Go module under `adapters/`, implementing the contracts defined in `framework/database` and `framework/auth`.
+
+## Available Adapters
+
+| Adapter Module | Implements | Purpose |
+| --- | --- | --- |
+| `github.com/ishubhamsingh2e/bourbon/adapters/sqlite` | `database.DB`, `database.Driver` | Pure-Go SQLite (`modernc.org/sqlite`) with WAL mode & connection pooling |
+| `github.com/ishubhamsingh2e/bourbon/adapters/postgres` | `database.DB`, `database.Driver` | PostgreSQL pool, TLS modes, read replicas, and named connections |
+| `github.com/ishubhamsingh2e/bourbon/adapters/mysql` | `database.DB`, `database.Driver` | MySQL & MariaDB connection pool with replica and named routing |
+| `github.com/ishubhamsingh2e/bourbon/adapters/fasthttp` | `core.HTTPDriver`, `core.Server`, `core.Transport` | High-throughput `valyala/fasthttp` HTTP engine adapter (swapping inbuilt `net/http`) |
+| `github.com/ishubhamsingh2e/bourbon/adapters/jwt` | `auth.AuthProvider`, `auth.AccessTokenIssuer` | Standard JWT signing and claim verification wrapping `framework/auth/providers/jwt` |
+
+## DSN Auto-Discovery (`database.Open`)
+
+Importing any SQL adapter with a blank import (`_`) registers its scheme opener automatically via `database.RegisterOpener`:
+
+```go
+import (
+	"github.com/ishubhamsingh2e/bourbon/framework/database"
+	_ "github.com/ishubhamsingh2e/bourbon/adapters/postgres"
+	_ "github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+)
+
+// Opens Postgres or SQLite dynamically based on DATABASE_URL scheme
+db, err := database.Open(os.Getenv("DATABASE_URL"))
+```
+
+Supported schemes: `sqlite://`, `sqlite3://`, `postgres://`, `postgresql://`, and `mysql://`.
+
+## Switching Adapters via `config.Settings`
+
+In generated projects, `config/settings.go` exposes a single `DBDriver() database.Driver` method so swapping SQLite for PostgreSQL in production only touches configuration:
+
+```go
+func (s *Settings) DBDriver() database.Driver {
+	if strings.HasPrefix(s.DatabaseURL, "postgres") {
+		return postgres.Config{DSN: s.DatabaseURL}
+	}
+	return sqlite.Config{DSN: s.DatabaseURL, EnableWAL: true}
+}
+```

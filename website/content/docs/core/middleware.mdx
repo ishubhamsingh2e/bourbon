@@ -1,0 +1,63 @@
+---
+title: Middleware
+description: Compose built-in recovery, logging, CORS, CSRF, rate limiting, security headers, auth, and custom middleware.
+icon: Shield
+---
+
+Bourbon middleware uses the signature `func(next core.HandlerFunc) core.HandlerFunc` (`core.MiddlewareFunc`), executing sequentially around downstream handlers with direct access to returned errors.
+
+## Applying Middleware
+
+Register global middleware via `app.Use(...)`, or attach middleware to specific route groups with `r.With(...)`:
+
+```go
+app.Use(
+	middleware.RequestID(),
+	middleware.Recovery(log),
+	middleware.Logger(log),
+	middleware.SecurityHeaders(),
+	middleware.CORS(middleware.CORSOptions{
+		AllowedOrigins: []string{"https://app.example.com"},
+		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE"},
+	}),
+)
+```
+
+Or use the curated preset bundle in one call:
+
+```go
+app.Use(middleware.Defaults(log)...)
+```
+
+## Built-In Middleware Reference
+
+| Middleware | Package Constructor | Purpose |
+| --- | --- | --- |
+| Panic Recovery | `middleware.Recovery(log)` | Catches handler panics, logs stack traces, returns safe `500` |
+| Structured Logger | `middleware.Logger(log)` | Logs method, path, status, latency, and request ID via `slog` |
+| Request ID | `middleware.RequestID()` | Injects/propagates `X-Request-ID`; read via `middleware.GetReqID(ctx)` |
+| DB Context | `middleware.WithDB(db)` | Attaches `database.DB` into `c.Context()` for repositories |
+| CORS | `middleware.CORS(opts...)` | Pre-flight & response origin/method/header enforcement |
+| Security Headers | `middleware.SecurityHeaders(opts...)` | Sets CSP, `X-Frame-Options`, `Referrer-Policy`, `X-Content-Type-Options` |
+| CSRF Protection | `middleware.CSRF(opts...)` | Double-submit cookie / header token validation for web forms |
+| Rate Limiter | `middleware.RateLimit(opts)` | Per-IP token-bucket rate limiting with `Retry-After` |
+| Request Timeout | `middleware.Timeout(duration)` | Context deadline propagation for downstream I/O |
+| Static Assets | `middleware.Static(fsys, opts...)` | Serves embedded `fs.FS` bundles (SPA/CSS/JS) cleanly |
+| Session Store | `middleware.Session(store, opts...)` | Cookie-backed session loading & persistence (`memstore`) |
+| Auth & RBAC | `RequireAuth`, `RequireRole`, `RequirePermission`, `RequireCan` | Enforces guards and permission/policy rules |
+| `net/http` Bridge | `middleware.AdaptHTTP(fn)` | Wraps standard `func(http.Handler) http.Handler` middleware |
+
+## Authoring Custom Middleware
+
+```go
+func TimingHeader() core.MiddlewareFunc {
+	return func(next core.HandlerFunc) core.HandlerFunc {
+		return func(c *core.Context) error {
+			start := time.Now()
+			err := next(c)
+			c.SetHeader("X-Response-Time", time.Since(start).String())
+			return err
+		}
+	}
+}
+```

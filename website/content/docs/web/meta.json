@@ -1,0 +1,10 @@
+{
+  "title": "Web & Async",
+  "defaultOpen": true,
+  "pages": [
+    "templating",
+    "realtime-and-proxy",
+    "events-jobs-schedule",
+    "storage-and-mail"
+  ]
+}

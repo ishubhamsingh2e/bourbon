@@ -1,0 +1,47 @@
+---
+title: Templates
+description: Render Go html/template pages with custom helpers, dev-mode live reload, layouts, and embedded static assets.
+icon: LayoutTemplate
+---
+
+`framework/template` wraps Go’s `html/template` with `fs.FS` embedding for single-binary deployments and optional filesystem reloading during local development.
+
+## Configuring `template.Engine`
+
+```go
+//go:embed templates static
+var assetsFS embed.FS
+
+tmplFS, _ := fs.Sub(assetsFS, "templates")
+staticFS, _ := fs.Sub(assetsFS, "static")
+
+views := template.New(tmplFS, "*.html", cfg.Environment == "development").
+	AddFunc("formatDate", func(t time.Time) string {
+		return t.Format("Jan 02, 2006")
+	})
+
+app := core.New(
+	core.WithRenderer(views),
+)
+
+app.Use(middleware.Static(staticFS, middleware.StaticOptions{
+	Prefix: "/static",
+}))
+```
+
+Render templates inside any controller via `c.View`:
+
+```go
+func (h *TodoHandler) Index(c *core.Context) error {
+	todos, err := h.repo.List(c.Context())
+	if err != nil {
+		return err
+	}
+	return c.View(200, "todos/index.html", map[string]any{
+		"Title": "My Tasks",
+		"Todos": todos,
+	})
+}
+```
+
+Prefer automatic `Accept` header / `?format=json` negotiation for dual HTML + JSON endpoints? Call `c.Respond(200, "todos/index.html", payload)` instead.

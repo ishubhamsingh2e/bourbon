@@ -1,0 +1,92 @@
+---
+title: Database
+description: Connect SQLite, PostgreSQL, or MySQL through database.DB, execute nested WithTx transactions, and build generic queries with repository.Query.
+icon: Database
+---
+
+`framework/database` defines a clean driver-agnostic `database.DB` port with zero driver imports inside `framework/`. Concrete connection pools live inside separate adapter modules (`adapters/sqlite`, `adapters/postgres`, `adapters/mysql`) built around `sqladapter.DB`.
+
+## Opening an Adapter Connection
+
+<Tabs items={['SQLite', 'PostgreSQL', 'MySQL', 'SQLite (:memory:)']}>
+<Tab value="SQLite">
+```go
+import "github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+
+db, err := sqlite.Open(sqlite.Config{
+	DSN: "file:storage.db?cache=shared&mode=rwc",
+})
+```
+</Tab>
+
+<Tab value="PostgreSQL">
+```go
+import "github.com/ishubhamsingh2e/bourbon/adapters/postgres"
+
+db, err := postgres.Config{
+	DSN: os.Getenv("DATABASE_URL"),
+}.Open()
+```
+</Tab>
+
+<Tab value="MySQL">
+```go
+import "github.com/ishubhamsingh2e/bourbon/adapters/mysql"
+
+db, err := mysql.Config{
+	DSN: os.Getenv("DATABASE_URL"),
+}.Open()
+```
+</Tab>
+
+<Tab value="SQLite (:memory:)">
+```go
+import "github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+
+// Ephemeral SQLite database for fast integration tests
+db, err := sqlite.Open(sqlite.Config{DSN: ":memory:"})
+```
+</Tab>
+</Tabs>
+
+## Attaching `database.DB` to Requests & Transactions
+
+Attach your database handle to request contexts with `middleware.WithDB(db)`, then manage nested savepoint-aware transactions via `database.WithTx`:
+
+```go
+err := database.WithTx(ctx, db, func(txCtx context.Context) error {
+	if _, err := txRepo.Create(txCtx, order); err != nil {
+		return err // automatically rolls back
+	}
+
+	// Register a hook invoked only if the outer transaction commits cleanly
+	database.AfterCommit(txCtx, func(c context.Context) error {
+		return eventBus.Publish(c, events.NewEvent("orders.created", order.ID))
+	})
+	return nil
+})
+```
+
+For deadlock-prone workloads, `database.WithRetryTx(ctx, db, 3, fn)` automatically retries serialization failures cleanly.
+
+## Generic Query Builder & `SQLStore`
+
+Using compile-time Go generics, `framework/repository` provides a fluent query builder that generates parameterized SQL per dialect:
+
+```go
+type User struct {
+	model.BaseModel
+	Email string `db:"email" json:"email"`
+	Role  string `db:"role" json:"role"`
+}
+
+func (User) TableName() string { return "users" }
+
+users, totalErr := repository.Query[User](db).
+	WhereEq("role", "member").
+	Latest("created_at").
+	Limit(25).
+	Get(ctx)
+```
+
+Or use `repository.NewSQLStore[User, int64](db, &dialect.PostgresDialect{})` for a complete repository supporting `FindByID`, `FindAll`, `Page`, `Create`, `Patch`, `Delete`, and `WithTx`.

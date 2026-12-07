@@ -1,0 +1,58 @@
+---
+title: JWT
+description: Configure adapters/jwt to issue and validate standard JWT bearer tokens with auth.AuthManager.
+icon: KeyRound
+---
+
+`adapters/jwt` wraps `framework/auth/providers/jwt` to implement `auth.AuthProvider` and `auth.AccessTokenIssuer` using standard JSON Web Tokens (`header.payload.signature`).
+
+## Installation
+
+```bash
+go get github.com/ishubhamsingh2e/bourbon/adapters/jwt
+```
+
+## Wiring with `auth.AuthManager`
+
+Create a provider with your signing secret and register it with `auth.NewManager`:
+
+```go
+import (
+	"context"
+	"time"
+
+	"github.com/ishubhamsingh2e/bourbon/adapters/jwt"
+	"github.com/ishubhamsingh2e/bourbon/framework/auth"
+	authbourbon "github.com/ishubhamsingh2e/bourbon/framework/auth/transport/bourbon"
+)
+
+provider := jwt.NewTokenProvider([]byte(cfg.JWTSecret))
+
+manager := auth.NewManager(auth.WithProvider(provider))
+
+app.Router().With(authbourbon.RequireAuth(manager)).Get("/api/me", meHandler)
+```
+
+## Issuing & Validating Tokens
+
+```go
+principal := auth.Principal{
+	ID:          "user_1001",
+	Roles:       []string{"member"},
+	Permissions: []auth.Permission{"orders:read"},
+	Metadata:    map[string]any{"org_id": "org_42"},
+}
+
+token, err := provider.IssueAccessToken(ctx, principal, 24*time.Hour)
+if err != nil {
+	return err
+}
+
+// Later verification returns a hydrated auth.Principal
+verified, err := provider.Verify(ctx, auth.Credential{Scheme: "bearer", Raw: token})
+```
+
+## `adapters/jwt` vs. `framework/auth/providers/jwt`
+
+- Use **`framework/auth/providers/jwt`** directly when you want zero extra module imports (`EdDSA`, `RSA`, `ECDSA`, `HMAC` in pure Go stdlib).
+- Use **`adapters/jwt`** when you prefer a standalone adapter module matching `adapters/sqlite` and `adapters/fasthttp`.

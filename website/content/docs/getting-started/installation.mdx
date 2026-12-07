@@ -1,0 +1,128 @@
+---
+title: Quickstart
+description: Install the Bourbon CLI, check your Go toolchain, and ship your first Bourbon API in 60 seconds.
+icon: Rocket
+---
+
+## Prerequisites
+
+- **Go `1.25.0` or newer** (`1.26+` recommended for monorepo `go.work` and `framework/go.mod` parity)
+- **Git** and standard terminal tools (`curl`, `make`, or `zsh`/`bash`)
+
+## Install the Bourbon CLI
+
+Install the grouped developer CLI binary using `go install`:
+
+```bash
+go install github.com/ishubhamsingh2e/bourbon/cli@latest
+```
+
+Verify your toolchain readiness and shell integration with `system doctor`:
+
+```bash
+bourbon --version
+bourbon system doctor
+```
+
+<Callout type="info" title="Shell autocompletion">
+Enable tab completion for commands, architecture flags, and module names:
+```bash
+# Zsh (~/.zshrc)
+source <(bourbon completion zsh)
+
+# Bash (~/.bashrc)
+source <(bourbon completion bash)
+```
+</Callout>
+
+## Your First 60-Second Service
+
+<Steps>
+<Step>
+### Scaffold a project
+
+Create a minimal JSON API backed by SQLite using vertical feature slices:
+
+```bash
+bourbon new hello-api --profile=api --structure=feature --db=sqlite --auth=jwt
+cd hello-api
+```
+</Step>
+
+<Step>
+### Run database migrations
+
+Apply the generated `schema.Blueprint` Go migrations cleanly:
+
+```bash
+bourbon db migrate
+```
+</Step>
+
+<Step>
+### Start the live-reload server
+
+Launch `bourbon app dev` to watch `.go`, `.html`, `.yaml`, and `.env` files and hot-restart on save:
+
+```bash
+bourbon app dev
+```
+</Step>
+
+<Step>
+### Verify the endpoint
+
+Send a request against the running server on `:8080`:
+
+```bash
+curl -s http://localhost:8080/healthz
+curl -s http://localhost:8080/api/users
+```
+</Step>
+</Steps>
+
+## Minimal Code-First Example
+
+Prefer wiring a microservice directly in one file without scaffolding? Only `github.com/ishubhamsingh2e/bourbon/framework` is required:
+
+```go title="main.go"
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
+	"github.com/ishubhamsingh2e/bourbon/framework/router"
+)
+
+type Greeting struct {
+	Message string `json:"message"`
+}
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
+	app := router.NewApp(
+		core.WithAddr(":8080"),
+		core.WithStandardErrors(log),
+	)
+
+	app.Use(
+		router.Recovery(log),
+		router.Logger(log),
+	)
+
+	app.Router().Get("/hello/{name}", func(c *core.Context) error {
+		return c.JSON(200, Greeting{
+			Message: "Hello, " + c.Param("name"),
+		})
+	})
+
+	if err := app.Run(context.Background()); err != nil {
+		log.Error("server exited", "err", err)
+		os.Exit(1)
+	}
+}
+```

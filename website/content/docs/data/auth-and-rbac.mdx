@@ -1,0 +1,58 @@
+---
+title: Auth & RBAC
+description: Isolated hexagonal authentication, refresh token rotation, brute-force & anomaly guards, OIDC PKCE, and multi-tenant wildcard RBAC.
+icon: KeyRound
+---
+
+`framework/auth` is an isolated, zero-dependency Go `stdlib` + `crypto/*` authentication and authorization engine with native defaults for every store and primitive, and full overrideability via interfaces and functional options.
+
+## Zero-Config Bundle or Custom Wiring
+
+Use `defaults.NewBundle()` for an out-of-the-box stack backed by `auth/mem` stores, or wire individual providers (`jwt`, `session`, `apikey`, `oidc`), guards (`bruteforce`, `anomaly`), and outbound ports (`SessionStore`, `TokenFamilyStore`, `APIKeyStore`, `CacheStore`, `RoleRepository`, `EventPublisher`):
+
+```go
+import (
+	"github.com/ishubhamsingh2e/bourbon/framework/auth"
+	"github.com/ishubhamsingh2e/bourbon/framework/auth/defaults"
+	"github.com/ishubhamsingh2e/bourbon/framework/auth/providers/jwt"
+	authbourbon "github.com/ishubhamsingh2e/bourbon/framework/auth/transport/bourbon"
+)
+
+bundle := defaults.NewBundle(defaults.WithJWTSecret([]byte(cfg.JWTSecret)))
+
+app.Router().With(
+	authbourbon.RequireAuth(bundle.Manager),
+	authbourbon.RequirePermission(bundle.Authorizer, "orders:read"),
+	authbourbon.RequireAMR("mfa"),
+).Get("/api/orders", ordersHandler)
+```
+
+## Stateless JWT (`providers/jwt`) & Refresh Rotation (`TokenManager`)
+
+`providers/jwt` supports `EdDSA`, `RS256/384/512`, `PS256`, `ES256/384`, and `HS256/384/512` in pure Go stdlib. Pair it with `auth.NewTokenManager` for single-use refresh token rotation and automatic family revocation on reuse:
+
+```go
+tokens := jwt.NewHMAC([]byte(cfg.JWTSecret))
+tm := auth.NewTokenManager(tokenFamilyStore, tokens)
+
+pair, err := tm.Issue(ctx, auth.Principal{ID: user.ID, Roles: []string{"member"}}, client)
+nextPair, principal, err := tm.Refresh(ctx, pair.RefreshToken, client)
+```
+
+## Multi-Tenant RBAC (`Authorizer`)
+
+`auth.NewAuthorizer` evaluates direct `Principal.Permissions` (`*` and `namespace:*` wildcards), static roles, and dynamic `RoleRepository` roles (optionally wrapped in `auth.NewCachedRoleRepository`). Tenant-scoped dynamic roles override static global roles of the same name:
+
+```go
+authz := auth.NewAuthorizer(
+	auth.WithStaticRole(auth.Role{
+		Name:        "editor",
+		Permissions: []auth.Permission{"posts:*", "media:upload"},
+	}),
+	auth.WithRoleRepository(cachedRoleRepo),
+)
+```
+
+## Isolated Auth Transports (`transport/bourbon` & `transport/http`)
+
+All auth middlewares live inside `framework/auth`—choose `auth/transport/bourbon` for Bourbon `*core.Context` routes or `auth/transport/http` for standard `net/http` handlers. Both default `ClientContext` extraction to `RemoteAddr` unless `TrustedProxies` CIDRs are explicitly configured, and include `__Host-` hardened cookie helpers (`SetHostCookie`, `ClearHostCookie`).

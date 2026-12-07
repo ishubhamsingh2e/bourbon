@@ -1,0 +1,99 @@
+---
+title: Lifecycle & DI
+description: Bootstrap core.App with explicit options, ordered startup and shutdown hooks, and type-safe DI modules.
+icon: Blocks
+---
+
+Bourbon centralizes server startup, signal handling, and reverse-order teardown in `core.App` without hiding state in package-level globals.
+
+## Constructing `core.App`
+
+`core.New` accepts functional options to configure timeouts, error mapping, view renderers, and background lifecycles:
+
+```go
+app := core.New(
+	core.WithAddr(":8080"),
+	core.WithStandardErrors(log),
+	core.WithMaxBodyBytes(2 << 20), // 2 MiB
+	core.WithShutdownTimeout(15*time.Second),
+	core.WithRenderer(views),
+	core.WithLifecycle(diRegistry, realtimeServer),
+)
+```
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `core.WithAddr(addr)` | `":8080"` | TCP listen address for the active `core.Server` |
+| `core.WithHTTPDriver(drv)` | `core.StdHTTPDriver{}` | Selects HTTP engine (`net/http` default, or `adapters/fasthttp`) |
+| `core.WithServer(srv)` | Built from `HTTPDriver` | Injects a custom `core.Server` directly |
+| `core.WithErrorHandler(fn)` | `core.DefaultErrorHandler` | Overrides handler error serialization |
+| `core.WithStandardErrors(log, ...mappings)` | — | Maps errors to RFC 7807 `ProblemDetail` JSON |
+| `core.WithMaxBodyBytes(n)` | `1 MiB` | Enforces max request body bytes (`<= 0` disables) |
+| `core.WithShutdownTimeout(d)` | `10s` | Graceful drain window for HTTP and `Lifecycle` hooks |
+| `core.WithLifecycle(hooks...)` | Empty | Attaches start/shutdown hooks run around HTTP serving |
+| `core.WithRenderer(r)` | `nil` | Sets default template renderer for `c.View` and `c.Respond` |
+
+## The `core.Lifecycle` Contract
+
+Any background component—connection pools, job workers, cron schedulers, or the dedicated HTTP/2 realtime server—implements `core.Lifecycle`:
+
+```go
+type Lifecycle interface {
+	Start(ctx context.Context) error
+	Shutdown(ctx context.Context) error
+}
+```
+
+```plantuml
+@startuml
+skinparam handwritten false
+skinparam monochrome false
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 12
+skinparam roundcorner 4
+
+participant "app.Run(ctx)" as App
+participant "Lifecycle[0]\n(DI Registry)" as LC0
+participant "Lifecycle[1]\n(HTTP/2 Realtime)" as LC1
+participant "core.Server\n(:8080)" as HTTP
+
+App -> LC0 : Start(ctx)
+App -> LC1 : Start(ctx)
+App -> HTTP : Compile router + ListenAndServe
+... SIGTERM / SIGINT / ctx.Done() ...
+App -> HTTP : ShutdownWithContext(shutdownCtx)
+App -> LC1 : Shutdown(shutdownCtx)
+App -> LC0 : Shutdown(shutdownCtx)
+@enduml
+```
+
+## Reflection DI Container & Modules
+
+For modular applications, `framework/di` provides a constructor-resolving container and `di.Registry` (`core.Lifecycle` compatible):
+
+```go
+c := di.New()
+c.Provide(
+	config.Load,
+	NewUserRepository, // func(db database.DB) Repository
+	NewUserService,    // func(r Repository) *Service
+	NewUserController, // func(s *Service) *Controller
+)
+
+// Register singletons or transient factories
+c.Singleton(db)
+c.Transient(newRequestTracer)
+
+// Invoke a wiring function whose parameters are resolved from the container
+if err := c.Invoke(func(ctrl *Controller) {
+	ctrl.RegisterRoutes(app.Router())
+}); err != nil {
+	log.Fatal(err)
+}
+```
+
+### Organizing with `di.Module`
+
+Implement `di.Module` (`Register(*Container)`, `Boot(*Container, *core.App)`, and `Shutdown(context.Context)`) and attach `di.NewRegistry(c, app, modules...)` to `core.WithLifecycle` for structured modular boot sequencing.

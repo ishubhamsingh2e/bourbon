@@ -1,0 +1,60 @@
+---
+title: CLI Reference
+description: Complete command guide for project scaffolding, workspace initialization, code generation, SQL migrations, dev server, and production builds.
+icon: Terminal
+---
+
+The `bourbon` CLI organizes developer workflows into five intuitive command groups (`project`, `app`, `make`, `db`, `system`) plus ergonomic top-level shortcuts (`new`, `init`, `dev`, `build`, `test`, `doctor`, `completion`).
+
+## Project & Workspace Commands (`bourbon project`)
+
+| Command | Shortcut | Description |
+| --- | --- | --- |
+| `bourbon project new [name]` | `bourbon new` | Scaffold a project (`--profile`, `--structure`, `--db`, `--cache`, `--auth`, `--module`, `--workspace`, `-i`) |
+| `bourbon project init` | `bourbon init` | Inspect an existing Go repo and write `bourbon.yaml` (`--structure`, `--entrypoint`, `--migrations`, `--workspace`, `-i`) |
+| `bourbon project info` | — | Display detected project root, manifest settings, and resolved paths from `bourbon.yaml` |
+
+## Runtime Lifecycle (`bourbon app`)
+
+| Command | Shortcut | Description |
+| --- | --- | --- |
+| `bourbon app dev` | `bourbon dev` | Watch `.go`, `.html`, `.yaml`, `.yml`, `.env` files and hot-restart binary (`--main`, `--dry-run`) |
+| `bourbon app build` | `bourbon build` | Compile stripped production binary `-ldflags="-s -w"` (`-o bin/app`, `--main`, `--dry-run`) |
+| `bourbon app test` | `bourbon test` | Execute `go test -v -race -cover ./...` from project root (`--dry-run`) |
+
+## Code Generators (`bourbon make`)
+
+All generators read `bourbon.yaml` so generated files automatically match `feature`, `layered`, `hexagonal`, or `minimal` directory trees:
+
+| Command | Description |
+| --- | --- |
+| `bourbon make app <name>` | Generate a full domain slice (`model`, `repository`, `service`, `controller`, `routes`, `test`) |
+| `bourbon make controller <name>` | Generate HTTP controller |
+| `bourbon make service <name>` | Generate service layer |
+| `bourbon make repository <name>` | Generate repository port & SQL implementation |
+| `bourbon make model <name>` | Generate domain model struct |
+| `bourbon make routes <name>` | Generate route registration file |
+| `bourbon make middleware <name>` | Generate `core.MiddlewareFunc` skeleton |
+| `bourbon make job <name>` | Generate background job handler |
+| `bourbon make test <name>` | Generate endpoint test file |
+| `bourbon make migration <name>` | Create timestamped `schema.Blueprint` migration |
+
+Global `make` flags: `-f`/`--force` (overwrite), `--to` (override output path), `--pkg` (override Go package), `-i`/`--interactive`.
+
+## Database Lifecycle (`bourbon db`)
+
+| Command | Description |
+| --- | --- |
+| `bourbon db makemigrations <name>` | Create timestamped Go `schema.Blueprint` migration |
+| `bourbon db dryrun` | Audit migration files for destructive SQL without mutating the database |
+| `bourbon db migrate` | Apply all pending migrations |
+| `bourbon db status` | List applied and pending migration versions |
+| `bourbon db rollback` | Roll back the latest applied migration |
+| `bourbon db reset` | Roll back all migrations (blocked if `APP_ENV=production`) |
+
+## Diagnostics & Shell Completions (`bourbon system`)
+
+```bash
+bourbon system doctor
+bourbon completion zsh   # also supports bash, fish, powershell
+```

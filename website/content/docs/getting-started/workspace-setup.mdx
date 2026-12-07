@@ -1,0 +1,76 @@
+---
+title: Workspace Setup
+description: Generate a tailored Bourbon project or initialize an existing Go repository and optional go.work workspace in one command.
+icon: Wrench
+---
+
+Use the interactive utility below to configure your project layout, database driver, auth strategy, cache, and Go workspace (`go.work`). Copy the generated command and run it directly in your terminal.
+
+<WorkspaceConfigurator />
+
+## New Project vs. Existing Go Repository
+
+Bourbon supports two workspace entrypoints that share the same `bourbon.yaml` convention manifest:
+
+<Tabs items={['bourbon new', 'bourbon init']}>
+<Tab value="bourbon new">
+Scaffolds a complete starter repository including `main.go`, `main_test.go`, `config/settings.go`, starter module slices, `.env`, `go.mod`, `bourbon.yaml`, and an optional `go.work` file via `--workspace`:
+
+```bash
+bourbon new orders-api \
+  --profile=api \
+  --structure=feature \
+  --db=postgres \
+  --cache=memory \
+  --auth=jwt \
+  --workspace
+```
+
+Run `bourbon new -i` (or `bourbon new` with no arguments in an interactive terminal) to step through every option interactively. Remembered choices are saved locally unless `--no-remember` is passed.
+</Tab>
+
+<Tab value="bourbon init">
+Inspects an **existing Go repository**, detects its `go.mod` module path, `cmd/` entrypoint, directory style, and migrations directory, and writes `bourbon.yaml` (plus `go.work` with `--workspace`):
+
+```bash
+cd existing-go-service
+bourbon init --structure=hexagonal --entrypoint=./cmd/api --workspace
+```
+
+Use `bourbon project info` afterward to preview exactly where `bourbon make` will write generated controllers, services, repositories, routes, and tests.
+</Tab>
+</Tabs>
+
+## Understanding `bourbon.yaml`
+
+Both `bourbon new` and `bourbon init` write a compact `bourbon.yaml` manifest at the repository root. Every code generator (`bourbon make`) and migration command (`bourbon db`) reads this file—never requiring manual flag repetition.
+
+```yaml title="bourbon.yaml"
+version: "1"
+
+project:
+  name: orders-api
+  profile: api
+  structure: feature
+  go_module: github.com/acme/orders-api
+  entrypoint: .
+  migrate_cmd: ./cmd/migrate
+
+paths:
+  source_dir: internal/modules
+  migrations_dir: db/migrations
+```
+
+## Multi-Module Go Workspaces (`go.work`)
+
+Passing `--workspace` (`-w`) to either `bourbon new` or `bourbon init` generates or appends a `go.work` file referencing `.`:
+
+```go.work title="go.work"
+go 1.26.0
+
+use (
+	.
+)
+```
+
+This makes local monorepo splits—such as adding an adapter module (`go work use ./adapters/custom`) or shared domain package (`go work use ./pkg/contracts`)—work immediately without temporary `replace` directives inside `go.mod`.

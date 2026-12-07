@@ -1,0 +1,64 @@
+---
+title: Overview
+description: High-flexibility, high-performance Go web framework with a small footprint and developer-first CLI.
+icon: BookOpen
+---
+
+Bourbon (`v0.0.1`) is a Go (`1.26+`) web framework and CLI designed around four core priorities:
+
+1. **High Flexibility**: Choose `feature`, `layered`, `hexagonal`, or `minimal` repository layouts in `bourbon.yaml`, swap database and auth `adapters/` cleanly, or drop down to `*core.Context` and `fasthttp`.
+2. **Moving Fast**: Go from zero to running service in seconds using `bourbon new`, `bourbon init`, `bourbon make app`, `bourbon db`, and live-reload `bourbon app dev`.
+3. **High Performance**: Dispatch routes through a zero-allocation `fasthttp` Radix Trie (`35.38 ns/op`, `26,767.9 RPS` on `1 vCPU`) paired with a dedicated HTTP/2 (`h2c`) SSE server (`realtime.NewHTTP2Server`).
+4. **Small Footprint**: Keep `framework/go.mod` free of heavy driver dependencies (`8.1 MB` baseline RSS, `39.1 MB` peak at `1,500 VUs`) and deploy as a single static binary.
+
+<Callout type="warn" title="Experimental release (v0.0.1)">
+Bourbon is in active `0.0.*` development. Public APIs and generated templates may evolve between `0.0.*` tags.
+</Callout>
+
+## Architectural Highlights
+
+```plantuml
+@startuml
+skinparam handwritten false
+skinparam monochrome false
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 12
+skinparam roundcorner 4
+
+actor Client
+participant "Edge Proxy\n(Caddy / Nginx H2+H3)" as Edge
+participant "Main App\n(fasthttp :8080)" as Main
+participant "Realtime Server\n(net/http HTTP/2 :8081)" as RT
+database "database.DB\n(SQLite / Postgres / MySQL)" as DB
+
+Client -> Edge : HTTPS Request
+Edge -> Main : HTTP/1.1 Keep-Alive (/*)
+Main -> DB : WithDB + WithTx
+DB --> Main : Rows / Commit
+Main --> Edge : Pooled JSON / HTML
+
+Client -> Edge : SSE Subscribe (/api/*/stream)
+Edge -> RT : h2c / HTTP/2 Stream
+RT --> Client : text/event-stream events
+@enduml
+```
+
+## Documentation Map
+
+| Pillar | Focus | Entry Guide |
+| --- | --- | --- |
+| **Getting Started** | CLI install, interactive workspace setup, project layouts, `.env` config | [Workspace Setup](/docs/getting-started/workspace-setup) |
+| **Core** | `fasthttp` Radix Trie routing, `*core.Context`, `core.Typed`, middleware, RFC 7807 | [Routing](/docs/core/routing) |
+| **Data & Security** | `database.DB` transactions, `repository.Query`, `schema.Blueprint`, auth & RBAC | [Database](/docs/data/database-and-models) |
+| **Adapters** | Configuring `adapters/sqlite`, `adapters/postgres`, `adapters/mysql`, and `adapters/jwt` | [Adapters Overview](/docs/adapters) |
+| **Web & Async** | `html/template`, dedicated HTTP/2 SSE + Caddy/Nginx proxy, SQL job queues, cron | [Realtime & Proxy](/docs/web/realtime-and-proxy) |
+| **Operations & CLI** | `/healthz`, `/readyz`, Prometheus `/metrics`, OpenAPI, `testutil`, CLI reference | [CLI Reference](/docs/operations/cli-reference) |
+| **Benchmarks** | Interactive ECharts comparison under strict `1 vCPU / 512 MB` container limits | [Benchmarks](/docs/benchmarks) |
+
+## Core Engineering Boundaries
+
+1. **Zero Driver Leakage (`framework/`)**: `framework/go.mod` stays completely free of SQL driver or third-party Cgo dependencies. Concrete drivers live in isolated `adapters/` modules.
+2. **Dual-Engine Pragmatism**: REST, SSR, and API traffic execute on `github.com/valyala/fasthttp`, while long-lived SSE streams run on a dedicated HTTP/2 (`h2c`) `net/http` listener managed as a `core.Lifecycle`.
+3. **Explicit `main.go` Wiring**: Every application constructs `config.Settings`, attaches `core.WithLifecycle(...)`, registers middleware via `app.Use(...)`, and mounts module routes visibly—no hidden `init()` magic.

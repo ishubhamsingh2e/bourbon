@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="glassBody" x1="32" y1="8" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E4E4E7" stop-opacity="0.32" />
+      <stop offset="65%" stop-color="#D4D4D8" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#A1A1AA" stop-opacity="0.45" />
+    </linearGradient>
+    <linearGradient id="bourbonFill" x1="32" y1="26" x2="32" y2="51" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B" />
+      <stop offset="48%" stop-color="#D97706" />
+      <stop offset="100%" stop-color="#92400E" />
+    </linearGradient>
+    <linearGradient id="meniscus" x1="12" y1="27" x2="52" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FCD34D" />
+      <stop offset="50%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <linearGradient id="iceCube" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#FDE68A" stop-opacity="0.52" />
+    </linearGradient>
+    <linearGradient id="heavyBase" x1="32" y1="49" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F4F4F5" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#71717A" stop-opacity="0.55" />
+    </linearGradient>
+    <clipPath id="interiorClip">
+      <path d="M12.5 13.5 L16 49.5 C16.3 52.3 23.4 54.2 32 54.2 C40.6 54.2 47.7 52.3 48 49.5 L51.5 13.5 Z" />
+    </clipPath>
+  </defs>
+
+  <!-- Outer crystal tumbler silhouette -->
+  <path
+    d="M10.5 12 C10.5 9.2 20.1 7.2 32 7.2 C43.9 7.2 53.5 9.2 53.5 12 L49.4 51.8 C49 55.2 41.3 57.5 32 57.5 C22.7 57.5 15 55.2 14.6 51.8 Z"
+    fill="url(#glassBody)"
+    stroke="#A1A1AA"
+    stroke-opacity="0.85"
+    stroke-width="1.6"
+    stroke-linejoin="round"
+  />
+
+  <!-- Heavy clear glass bottom block -->
+  <path
+    d="M15.4 48.8 C15.8 51.6 23.1 53.4 32 53.4 C40.9 53.4 48.2 51.6 48.6 48.8 L49.2 51.7 C48.8 54.7 41.2 56.9 32 56.9 C22.8 56.9 15.2 54.7 14.8 51.7 Z"
+    fill="url(#heavyBase)"
+  />
+
+  <!-- Clipped liquid and ice interior -->
+  <g clip-path="url(#interiorClip)">
+    <!-- Rich amber Bourbon -->
+    <path
+      d="M12 27.5 C18 29.8 46 29.8 52 27.5 L49.5 50.5 C49 53.2 41.3 54.8 32 54.8 C22.7 54.8 15 53.2 14.5 50.5 Z"
+      fill="url(#bourbonFill)"
+    />
+
+    <!-- Back translucent ice cube -->
+    <g transform="translate(33 21.5) rotate(13)">
+      <rect
+        x="0"
+        y="0"
+        width="12.5"
+        height="12.5"
+        rx="2.6"
+        fill="url(#iceCube)"
+        stroke="#FFFFFF"
+        stroke-opacity="0.72"
+        stroke-width="1"
+      />
+      <path d="M2.5 2.5 L9.5 2.5" stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="1" stroke-linecap="round" />
+    </g>
+
+    <!-- Front translucent ice cube -->
+    <g transform="translate(18.5 23.2) rotate(-14)">
+      <rect
+        x="0"
+        y="0"
+        width="13.5"
+        height="13.5"
+        rx="2.8"
+        fill="url(#iceCube)"
+        stroke="#FFFFFF"
+        stroke-opacity="0.88"
+        stroke-width="1.1"
+      />
+      <path d="M2.6 2.6 L10.2 2.6 M2.6 2.6 L2.6 8.5" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="1.1" stroke-linecap="round" />
+    </g>
+
+    <!-- Amber surface meniscus highlight -->
+    <ellipse
+      cx="32"
+      cy="28.1"
+      rx="18.6"
+      ry="3.1"
+      fill="url(#meniscus)"
+      fill-opacity="0.78"
+    />
+    <ellipse
+      cx="32"
+      cy="28.1"
+      rx="18.4"
+      ry="2.9"
+      stroke="#FEF3C7"
+      stroke-opacity="0.75"
+      stroke-width="0.9"
+    />
+  </g>
+
+  <!-- Crisp top glass rim -->
+  <ellipse
+    cx="32"
+    cy="11.8"
+    rx="21.3"
+    ry="4.2"
+    stroke="#D4D4D8"
+    stroke-width="1.6"
+  />
+  <ellipse
+    cx="32"
+    cy="11.8"
+    rx="19.6"
+    ry="3.1"
+    stroke="#FFFFFF"
+    stroke-opacity="0.55"
+    stroke-width="0.85"
+  />
+
+  <!-- Left specular reflection along tumbler wall -->
+  <path
+    d="M14.2 15.2 L17.3 49.4"
+    stroke="#FFFFFF"
+    stroke-opacity="0.58"
+    stroke-width="2.1"
+    stroke-linecap="round"
+  />
+  <path
+    d="M49.6 16.5 L47.1 45"
+    stroke="#FFFFFF"
+    stroke-opacity="0.28"
+    stroke-width="1.2"
+    stroke-linecap="round"
+  />
+</svg>

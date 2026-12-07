@@ -1,0 +1,45 @@
+---
+title: Cache & Sessions
+description: Store ephemeral state with cache.Cache (memcache) and cookie-backed HTTP sessions with memstore.
+icon: HardDrive
+---
+
+Like all Bourbon subsystems, caching (`framework/cache`) and HTTP sessions (`framework/session`) program against clean interfaces with zero-dependency in-process drivers ready out of the box.
+
+## Using `cache.Cache` (`memcache`)
+
+```go
+c := memcache.New(5 * time.Minute)
+defer c.Close()
+
+var stats DashboardStats
+err := c.Remember(ctx, "dashboard:stats", 30*time.Second, &stats, func() (any, error) {
+	return computeExpensiveStats(ctx)
+})
+```
+
+Supported operations: `Get`, `Set`, `Delete`, `Has`, `Flush`, `Remember`, `Increment`, `Decrement`.
+
+## Cookie Sessions (`memstore` + `middleware.Session`)
+
+Attach `middleware.Session` globally or on web routes so handlers can store flash messages, user IDs, and CSRF state:
+
+```go
+store := memstore.New(10 * time.Minute)
+app.Use(middleware.Session(store, middleware.SessionOptions{
+	CookieName: "bourbon_session",
+	TTL:        24 * time.Hour,
+	HttpOnly:   true,
+	SameSite:   "Lax",
+}))
+```
+
+Inside a handler:
+
+```go
+sess := session.FromContext(c.Context())
+sess.Set("user_id", user.ID)
+sess.Flash("notice", "Welcome back!")
+```
+
+On authentication privilege changes, call `sess.Regenerate()` to prevent session fixation attacks, or `sess.Destroy()` on sign-out.

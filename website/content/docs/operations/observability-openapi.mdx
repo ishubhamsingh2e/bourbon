@@ -1,0 +1,46 @@
+---
+title: Observability
+description: Expose Kubernetes liveness/readiness health checks, Prometheus /metrics telemetry, and Swagger UI + OpenAPI 3.0 schemas.
+icon: Activity
+---
+
+`framework/observability` and `framework/openapi` ship built-in production health probes, Prometheus request counters/latencies, and zero-dependency OpenAPI 3.0 specification endpoints.
+
+## Health Probes (`/healthz` & `/readyz`)
+
+```go
+health := observability.NewHealthChecker()
+health.AddCheck("database", func(ctx context.Context) error {
+	return db.Ping(ctx)
+})
+
+r.Get("/healthz", health.Liveness())   // always returns 200 OK if process is alive
+r.Get("/readyz", health.Readiness())   // executes all registered checks (503 on failure)
+```
+
+## Prometheus Metrics (`/metrics`)
+
+Record route latencies and HTTP status counts with `MetricsCollector`, then expose Prometheus text exposition via `core.WrapHTTP`:
+
+```go
+metrics := observability.NewMetricsCollector()
+app.Use(metrics.Middleware())
+
+r.Get("/metrics", core.WrapHTTP(metrics.HandlerFunc()))
+```
+
+## OpenAPI 3.0 & Swagger UI
+
+Reflect registered routes from `app.Router()` or declare custom responses with `openapi.NewBuilder`:
+
+```go
+spec := openapi.NewBuilder("Orders API", "1.0.0", "Order management endpoints").
+	RegisterRouter(app.Router()).
+	AddRoute("POST", "/api/orders", "Create Order", "Creates a new order", map[int]string{
+		201: "Order created",
+		422: "Validation failed",
+	})
+
+r.Get("/openapi.json", spec.OpenAPIJSONHandler())
+r.Get("/docs", spec.SwaggerUIHandler("/openapi.json"))
+```

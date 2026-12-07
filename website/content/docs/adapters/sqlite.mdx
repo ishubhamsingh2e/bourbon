@@ -1,0 +1,63 @@
+---
+title: SQLite
+description: "Configure adapters/sqlite with WAL journaling, connection pooling, DSN URIs, and :memory: integration testing."
+icon: Database
+---
+
+`adapters/sqlite` wraps `modernc.org/sqlite` (zero Cgo required) behind Bourbon’s `database.DB` and `database.Driver` interfaces.
+
+## Installation
+
+```bash
+go get github.com/ishubhamsingh2e/bourbon/adapters/sqlite
+```
+
+## Configuration Struct
+
+```go
+import (
+	"time"
+	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+)
+
+db, err := sqlite.Open(sqlite.Config{
+	DSN:             "file:storage.db?cache=shared&mode=rwc",
+	EnableWAL:       true,
+	MaxOpenConns:    1,
+	MaxIdleConns:    1,
+	ConnMaxLifetime: time.Hour,
+})
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+```
+
+### `sqlite.Config` Options
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `DSN` | `string` | SQLite file path or URI (e.g. `file:app.db?cache=shared&mode=rwc` or `:memory:`) |
+| `EnableWAL` | `bool` | Enables `PRAGMA journal_mode=WAL` for concurrent reads alongside writes |
+| `MaxOpenConns` | `int` | Pool max open connections (`1` recommended for local file writes) |
+| `MaxIdleConns` | `int` | Idle connection pool limit |
+| `ConnMaxLifetime` | `time.Duration` | Maximum connection reuse duration |
+
+## Environment Configuration (`.env`)
+
+```dotenv
+DB_DRIVER=sqlite
+DATABASE_URL=file:storage.db?cache=shared&mode=rwc
+```
+
+## Fast Integration Tests (`:memory:`)
+
+Use an ephemeral `:memory:` SQLite database in `go test` suites with `migrator.NewGoRunner`:
+
+```go
+db, err := sqlite.Open(sqlite.Config{DSN: ":memory:"})
+if err != nil {
+	t.Fatal(err)
+}
+t.Cleanup(func() { _ = db.Close() })
+```

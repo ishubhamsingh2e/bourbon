@@ -1,0 +1,43 @@
+---
+title: fasthttp
+description: Swap Bourbon's inbuilt net/http engine for valyala/fasthttp via the standalone adapters/fasthttp module.
+icon: Zap
+---
+
+`adapters/fasthttp` implements `core.HTTPDriver`, `core.Server`, and `core.Transport` using `github.com/valyala/fasthttp`, keeping `framework/` completely free of third-party HTTP engine dependencies.
+
+## Installation
+
+```bash
+go get github.com/ishubhamsingh2e/bourbon/adapters/fasthttp
+```
+
+## Switching from Inbuilt `net/http` to `fasthttp`
+
+Blank-import the adapter to activate it automatically, or pass `fasthttpadapter.Config{}` to `core.WithHTTPDriver`:
+
+```go
+import (
+	fasthttpadapter "github.com/ishubhamsingh2e/bourbon/adapters/fasthttp"
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
+	"github.com/ishubhamsingh2e/bourbon/framework/router"
+)
+
+app := router.NewApp(
+	core.WithAddr(":8080"),
+	core.WithHTTPDriver(fasthttpadapter.Config{
+		ReadTimeout:  10 * time.Second,
+		WriteTimeout: 30 * time.Second,
+	}),
+)
+```
+
+## Accessing `*fasthttp.RequestCtx`
+
+If a handler needs direct access to the underlying `fasthttp.RequestCtx`, use `fasthttpadapter.FastCtxFromContext(c)`:
+
+```go
+if fctx, ok := fasthttpadapter.FastCtxFromContext(c); ok {
+	_ = fctx.RemoteIP()
+}
+```

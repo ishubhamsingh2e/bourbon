@@ -1,0 +1,7 @@
+[package]
+name = "bench-runner"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.42", features = ["rt-multi-thread", "net", "io-util", "time", "macros", "sync"] }

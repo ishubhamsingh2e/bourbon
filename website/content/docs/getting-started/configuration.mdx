@@ -1,0 +1,68 @@
+---
+title: Configuration
+description: Load strongly typed environment configuration with struct tags, .env files, and application profiles.
+icon: SlidersHorizontal
+---
+
+Bourbon replaces scattered `os.Getenv` calls with reflection-based struct binding (`config.LoadEnv`) that reads real OS environment variables first and falls back to `.env` files, failing early on invalid types or required values.
+
+## Loading Environment Structs
+
+Declare a `Settings` struct using `env:"KEY,default=VALUE"` or `env:"KEY,required"` struct tags:
+
+```go title="config/settings.go"
+package config
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+	"github.com/ishubhamsingh2e/bourbon/framework/config"
+	"github.com/ishubhamsingh2e/bourbon/framework/database"
+)
+
+type Settings struct {
+	AppName     string `env:"APP_NAME,default=orders-api"`
+	Environment string `env:"APP_ENV,default=development"`
+	Host        string `env:"HOST,default=0.0.0.0"`
+	Port        int    `env:"PORT,default=8080"`
+	DatabaseURL string `env:"DATABASE_URL,default=file:storage.db?cache=shared&mode=rwc"`
+	JWTSecret   string `env:"JWT_SECRET,required"`
+}
+
+func Load() *Settings {
+	var s Settings
+	if err := config.LoadEnv(&s, ".env"); err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	return &s
+}
+
+func (s *Settings) Addr() string {
+	return fmt.Sprintf("%s:%d", s.Host, s.Port)
+}
+
+func (s *Settings) DBDriver() database.Driver {
+	return sqlite.Config{DSN: s.DatabaseURL}
+}
+```
+
+### Supported Field Types & Precedence
+
+`config.LoadEnv(dst, dotenvFiles...)` resolves values in strict precedence order:
+1. **Process Environment** (`os.LookupEnv`) — highest priority (container/Kubernetes overrides).
+2. **`.env` Files** — parsed sequentially (first matching key wins when absent from OS env; quotes around values are stripped automatically).
+3. **Struct Tag Defaults** (`default=...`) — used when neither OS env nor `.env` defines the key.
+4. **Required Validation** (`required`) — returns a descriptive error listing the missing key if empty.
+
+Supported field types: `string`, `bool` (`true`/`false`/`1`/`0`), signed/unsigned integers (`int`, `int64`, `uint`, etc.), floats (`float64`), `time.Duration` (`5s`, `250ms`), and `[]string` (comma-separated values).
+
+## Application Profiles
+
+| Profile | Intended Workload | Default Scaffolding Emphasis |
+| --- | --- | --- |
+| `api` | JSON REST microservices | Validation, OpenAPI 3.0 spec, Bearer token guards |
+| `fullstack` | SSR UI + JSON APIs | `html/template` renderer, sessions/CSRF, SQL migrations |
+| `web` | Server-rendered web apps | Embedded templates & static assets, session cookies |
+| `worker` | Background consumers & schedulers | `jobs.Worker` + `sqlqueue`, `schedule.Cron`, `/healthz` |

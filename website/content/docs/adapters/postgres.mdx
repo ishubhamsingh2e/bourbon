@@ -1,0 +1,71 @@
+---
+title: PostgreSQL
+description: Configure adapters/postgres with connection pools, TLS modes, read replicas, and named connections.
+icon: Database
+---
+
+`adapters/postgres` implements `database.DB`, `database.Driver`, read-replica routing (`Replica()`), and named connections (`Connection(name)`) for PostgreSQL.
+
+## Installation
+
+```bash
+go get github.com/ishubhamsingh2e/bourbon/adapters/postgres
+```
+
+## Configuration Options
+
+Configure via a `DSN` URL or discrete host/port/credential fields:
+
+<Tabs items={['DSN String', 'Structured Config']}>
+<Tab value="DSN String">
+```go
+import "github.com/ishubhamsingh2e/bourbon/adapters/postgres"
+
+db, err := postgres.Open(postgres.Config{
+	DSN:             os.Getenv("DATABASE_URL"),
+	MaxOpenConns:    25,
+	MaxIdleConns:    10,
+	ConnMaxLifetime: 30 * time.Minute,
+	ConnMaxIdleTime: 5 * time.Minute,
+})
+```
+</Tab>
+
+<Tab value="Structured Config">
+```go
+db, err := postgres.Open(postgres.Config{
+	Host:            "127.0.0.1",
+	Port:            5432,
+	User:            "postgres",
+	Password:        os.Getenv("DB_PASSWORD"),
+	Database:        "orders_prod",
+	SSLMode:         "require",
+	MaxOpenConns:    25,
+	MaxIdleConns:    10,
+	ConnMaxLifetime: 30 * time.Minute,
+})
+```
+</Tab>
+</Tabs>
+
+### `postgres.Config` Fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `DSN` | `string` | Full `postgres://` URI (overrides discrete host/port fields when set) |
+| `Host` / `Port` | `string` / `int` | Database host and port (`5432` default) |
+| `User` / `Password` / `Database` | `string` | Authentication credentials and target database name |
+| `SSLMode` | `string` | TLS policy (`disable`, `require`, `verify-full`) |
+| `MaxOpenConns` / `MaxIdleConns` | `int` | `database/sql` pool sizing |
+| `ConnMaxLifetime` / `ConnMaxIdleTime` | `time.Duration` | Connection rotation lifetimes |
+
+## Read Replicas & Named Connections
+
+Wrap existing `*sql.DB` pools with `postgres.New(primary, replicas...)` so `db.Replica()` round-robins read queries and `repository.Query[T](db).ReadReplica()` targets replicas automatically:
+
+```go
+db := postgres.New(primaryPool, replicaPool1, replicaPool2)
+db.RegisterConnection("analytics", analyticsPool)
+
+analyticsDB, err := db.Connection("analytics")
+```

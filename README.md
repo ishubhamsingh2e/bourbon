@@ -1,86 +1,85 @@
-# 🥃 Bourbon Framework
+# Bourbon Framework
 
 [![Go Report Card](https://goreportcard.com/badge/github.com/ishubhamsingh2e/bourbon)](https://goreportcard.com/report/github.com/ishubhamsingh2e/bourbon)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**A batteries-included, zero-dependency core web framework for Go.**
+> **Experimental (`v0.0.1`)**: Bourbon is in early experimental development. All `0.0.*` releases are experimental and subject to breaking API changes.
 
-Bourbon brings the developer velocity and elegance of Django and Laravel to the Go ecosystem—delivering rich CLI scaffolding, background job queues, multi-guard authentication, and server-rendered view engines while strictly upholding Go's standard library philosophy: explicitness, zero unnecessary abstractions, static typing, low reflection, and sub-millisecond startup times.
+**A batteries-included web framework and developer CLI for Go.**
 
----
-
-## 📚 Documentation Portal
-
-Comprehensive technical guides are available in the [docs/](docs/index.md) directory:
-
-- **[Getting Started](docs/getting-started.md)**: Your first 5 minutes with Bourbon.
-- **[Architecture & Design Philosophy](docs/architecture.md)**: Monorepo layout, zero-dependency core, and application lifecycle.
-- **[Configuration & Dependency Injection](docs/config-and-di.md)**: Environment variable loading and the type-safe DI container.
-- **[Routing & Middleware](docs/routing-and-middleware.md)**: Go 1.22+ ServeMux routing, versioning, REST resources, and middleware.
-- **[Validation & Error Handling](docs/validation.md)**: Declarative validation rules, struct tags, and RFC 7807 Problem Details.
-- **[Database, Models & Migrations](docs/database-and-orm.md)**: Pluggable database port, unit-of-work transactions, and embedded migrations.
-- **[Authentication & RBAC](docs/authentication-and-rbac.md)**: Multi-guard auth (`SessionGuard`, `TokenGuard`) and wildcard RBAC permissions.
-- **[Templating](docs/templating.md)**: Server-rendered HTML templates with layout composition, partials, and dev-mode hot reloading.
-- **[Events, Background Jobs & Real-Time](docs/events-and-jobs.md)**: In-process event bus, job queue with worker pool, cron, and SSE.
-- **[Storage & Mailers](docs/storage-and-mail.md)**: Local/cloud object storage abstractions and SMTP/devmail mailers.
-- **[Observability & OpenAPI](docs/observability-and-openapi.md)**: Liveness/readiness health probes, Prometheus metrics, and OpenAPI 3.0 docs.
-- **[Testing & Contract Verification](docs/testing.md)**: Fluent HTTP test client, in-memory database fake (`memdb`), and adapter compliance suites.
-- **[CLI Reference](docs/cli-reference.md)**: Scaffolding, live-reloading dev server, code generators, and database tools.
+Bourbon combines an explicit `main.go` bootstrap, a Radix Trie HTTP router, middleware, dependency injection, database ports with embedded SQL migrations, authentication/RBAC, server-rendered templates, in-process events/jobs/SSE, and project scaffolding CLI tools.
 
 ---
 
-## ⚡ Core Features
+## Documentation Portal
 
-- **Zero-Dependency Core**: The core framework depends exclusively on the Go standard library and Go-team maintained `golang.org/x/*` packages.
-- **Explicit Builder Pattern**: Clear, idiomatic `main.go` bootstrap without hidden reflection magic.
-- **Zero-Allocation Routing**: Powered by Go 1.22+ `http.ServeMux` conventions with route grouping, API versioning (`r.Version("v1")`), and REST resource helpers.
-- **Ergonomic Request Context**: Unified `*context.Context` providing discrete binding (`BindJSON`, `BindQuery`, `BindForm`), RFC 7807 Problem Details, and helper response methods.
-- **Data Layer & Transactions**: Pluggable `database.DB` port, unit-of-work transaction wrapper (`database.WithTx`), generic repositories (`repository.Repository[T, ID]`), and an in-memory test fake (`database/memdb`).
-- **Embedded Migrations**: Built-in migration runner supporting SQL and Go migration files across SQLite, PostgreSQL, and MySQL.
-- **Multi-Guard Authentication**: Stateful cookie session guards and stateless token guards with wildcard RBAC permissions (`users:*`).
-- **View & Templating**: Server-rendered `html/template` engine with layout/partial composition, built-in helpers (`csrf_token`, `auth`, `flash`), and dev-mode hot reloading.
-- **Asynchronous Processing**: In-process event bus, background job queues with concurrency pools and retry backoff, cron task scheduling, and real-time Server-Sent Events (SSE).
-- **Production Observability**: Built-in Kubernetes health probes (`/healthz`, `/readyz`), Prometheus metrics scraper (`/metrics`), and dynamic OpenAPI 3.0 documentation.
-- **First-Class Developer CLI**: Live reload with request buffer proxy (`bourbon dev`), project scaffolding (`bourbon new`), route inspection (`bourbon routes`), and code generators (`bourbon make:*`).
+Technical guides are available in [website/docs/](website/docs/index.md):
+
+- **[Getting Started](website/docs/getting-started.md)**: Installing the CLI, scaffolding a project, and booting an app.
+- **[Architecture & Design Philosophy](website/docs/architecture.md)**: Repository layout, port-and-adapter contracts, and provider lifecycle.
+- **[Configuration & Dependency Injection](website/docs/config-and-di.md)**: Environment/file configuration loading and the DI container.
+- **[Routing & Middleware](website/docs/routing-and-middleware.md)**: Radix Trie routing, versioning, REST resources, and middleware.
+- **[Validation & Error Handling](website/docs/validation.md)**: Schema validation rules and RFC 7807 Problem Details.
+- **[Database, Models & Migrations](website/docs/database-and-orm.md)**: Pluggable `database.DB` port, transactions, and SQL migrations.
+- **[Authentication & RBAC](website/docs/authentication-and-rbac.md)**: Session/token guards, wildcard RBAC permissions, and password hashing.
+- **[Templating](website/docs/templating.md)**: Server-rendered `html/template` engine and helper functions.
+- **[Events, Background Jobs & Real-Time](website/docs/events-and-jobs.md)**: In-process event bus, job queue/worker, cron scheduler, and SSE.
+- **[Storage & Mailers](website/docs/storage-and-mail.md)**: Local filesystem storage and SMTP/devmail mailers.
+- **[Observability & OpenAPI](website/docs/observability-and-openapi.md)**: Health probes (`/healthz`, `/readyz`), Prometheus `/metrics`, and OpenAPI 3.0 builder.
+- **[Testing & Contract Verification](website/docs/testing.md)**: Fluent HTTP test client (`testutil`), `:memory:` SQLite testing, and adapter contract suites.
+- **[CLI Reference](website/docs/cli-reference.md)**: `bourbon new`, `bourbon dev`, `bourbon make`, `bourbon migrate`, and diagnostics.
 
 ---
 
-## 🚀 Quick Start
+## Core Capabilities
+
+- **Explicit Builder Pattern**: Clear `main.go` bootstrap via `app.New(...)` and `core.Provider` lifecycles (`Register`, `Boot`, `Shutdown`).
+- **Radix Trie Routing**: `router.Engine` supporting `{id}` params, route groups (`r.Route`, `r.Group`), API versioning (`router.Version`), REST resources (`router.Resource`), and native `*core.Context` or `http.Handler` handlers.
+- **Request Context**: `*core.Context` (`core/`) with JSON/query/form binding, JSON/string/blob/stream/template responses, and request-scoped helpers.
+- **Data Layer & SQL Migrations**: `database.DB` port, `database.WithTx` unit-of-work transactions, `scany/v2` generic query helpers, and SQL migrations powered by `pressly/goose/v3`.
+- **Isolated Hexagonal Auth & RBAC**: `AuthManager`, `providers/{jwt,session,apikey,oidc}`, `TokenManager` (refresh rotation & reuse revocation), `guards/{bruteforce,anomaly}`, wildcard `RBACAuthorizer`, `crypto/pbkdf2` password hashing, and isolated `auth/transport/{http,bourbon}` middlewares.
+- **View & Templating**: `html/template` engine (`template.Engine`) with custom helper registration and dev-mode reload.
+- **Async & Real-Time**: In-process event bus, job queue and worker pool, cron/interval scheduler, and Server-Sent Events (SSE).
+- **Observability & OpenAPI**: Kubernetes-style `/healthz` and `/readyz` probes, Prometheus text exposition (`/metrics`), and code-first OpenAPI 3.0 JSON + Swagger UI handlers.
+- **Developer CLI**: Live-reload dev server (`bourbon dev`), project scaffolding (`bourbon new`), code generators (`bourbon make`), and SQL migration runner (`bourbon migrate`).
+
+---
+
+## Quick Start
 
 ### 1. Install the CLI
 
+Requires Go `1.25.7` or newer.
+
 ```bash
-# Install the Bourbon CLI binary
-go install github.com/ishubhamsingh2e/bourbon/cmd/bourbon@latest
+# Install the Bourbon CLI binary (v0.0.1)
+go install github.com/ishubhamsingh2e/bourbon/cli@v0.0.1
 
 # Verify installation
+bourbon --version
 bourbon doctor
 ```
 
 ### 2. Scaffold a New Project
 
-Choose between 4 presets (`api`, `web`, `fullstack`, `worker`) and 2 directory layouts (`feature` vertical-slice or `layered`):
+Choose a `--profile` (`fullstack`, `api`, `web`, `worker`) and `--structure` (`feature` or `layered`):
 
 ```bash
-# Create a REST API with vertical-slice feature organization
-bourbon new my-api --preset=api --structure=feature
-
+bourbon new my-api --profile=api --structure=feature --db=sqlite
 cd my-api
 ```
 
-### 3. Start the Live-Reload Development Server
+### 3. Start the Development Server
 
 ```bash
 bourbon dev
 ```
 
-The Bourbon development server starts an in-memory reverse proxy at `http://localhost:3000`. During code edits, browser requests are buffered in-memory until the Go binary finishes recompiling, ensuring zero dropped requests or half-rendered pages.
+`bourbon dev` watches `.go`, `.html`, `.yaml`, `.yml`, and `.env` files, recompiles your binary on changes, and restarts the server (listening on `0.0.0.0:8080` by default).
 
 ---
 
-## 💡 Code Example
-
-Bourbon keeps `main.go` clean, explicit, and immediately understandable:
+## Code Example
 
 ```go
 package main
@@ -91,39 +90,27 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ishubhamsingh2e/bourbon/app"
-	"github.com/ishubhamsingh2e/bourbon/config"
-	"github.com/ishubhamsingh2e/bourbon/contrib/sqlite"
-	"github.com/ishubhamsingh2e/bourbon/core"
-	"github.com/ishubhamsingh2e/bourbon/middleware"
-	"github.com/ishubhamsingh2e/bourbon/router"
+	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
+	"github.com/ishubhamsingh2e/bourbon/framework/router"
 )
 
 func main() {
-	// 1. Initialize application shell
 	cfg := config.LoadFromEnv()
-	application := app.New(
-		app.WithConfig(cfg),
-	)
-
-	// 2. Hook in required subsystem providers
-	application.Use(
-		sqlite.NewProvider(sqlite.Config{DSN: "app.db"}),
+	application := router.NewApp(
+		core.WithAddr(cfg.Addr()),
 	)
 
 	r := application.Router()
+	r.Use(router.Recovery())
+	r.Use(router.Logger())
+	r.Use(router.RequestID())
+	r.Use(router.CORS())
+	r.Use(router.Timeout(15 * time.Second))
 
-	// 3. Global Middleware Stack
-	r.Use(middleware.Recovery())
-	r.Use(middleware.Logger())
-	r.Use(middleware.RequestID())
-	r.Use(middleware.CORS())
-	r.Use(middleware.Timeout(15 * time.Second))
-
-	// 4. Register Routes (Native *core.Context handlers, zero wrappers required)
 	r.Get("/healthz", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"status":"healthy"}`))
+		_, _ = w.Write([]byte(`{"status":"healthy"}`))
 	})
 
 	router.Version(r, "v1", func(v1 router.Router) {
@@ -134,7 +121,6 @@ func main() {
 		})
 	})
 
-	// 5. Start server with signal-based graceful shutdown
 	log.Printf("Starting %s on %s:%d", cfg.App.Name, cfg.HTTP.Host, cfg.HTTP.Port)
 	if err := application.Run(context.Background()); err != nil {
 		log.Fatalf("Server terminated: %v", err)
@@ -144,49 +130,46 @@ func main() {
 
 ---
 
-## 📊 Performance Benchmarks
-
-Bourbon is benchmarked on Apple Silicon (M4, macOS) with zero external network overhead:
-
-| Benchmark Target | Operations / sec | Latency | Memory / Op | Allocs / Op |
-| :--- | :--- | :--- | :--- | :--- |
-| **Router Static Matching** | ~4,180,000 ops/s | `323 ns/op` | 822 B/op | 10 allocs/op |
-| **Router Parametric Matching** | ~2,825,000 ops/s | `361 ns/op` | 1,133 B/op | 11 allocs/op |
-| **DI Container Singleton Resolution** | ~35,150,000 ops/s | `36 ns/op` | 8 B/op | 1 allocs/op |
-| **Event Bus Sync Dispatch** | ~27,760,000 ops/s | `45 ns/op` | 72 B/op | 2 allocs/op |
-| **Job Queue Enqueue/Dequeue** | ~7,300,000 ops/s | `157 ns/op` | 96 B/op | 2 allocs/op |
-| **Validation Execution** | ~3,120,000 ops/s | `350 ns/op` | 53 B/op | 2 allocs/op |
+## Benchmarks
 
 Run the benchmarks locally:
+
 ```bash
-go test -bench=. ./benchmarks
+cd framework
+GOWORK=off go test -benchmem -bench=. ./benchmarks
 ```
 
 ---
 
-## 🛠️ Contrib Adapters
+## Adapters
 
-Bourbon maintains official adapters in `contrib/` for external cloud infrastructure and databases:
+Official adapters included in `adapters/` as independent Go modules:
 
-- **Databases**: [contrib/sqlite](contrib/sqlite), [contrib/postgres](contrib/postgres), [contrib/mysql](contrib/mysql)
-- **Key-Value & Cache**: [contrib/redis](contrib/redis)
-- **Object Storage**: [contrib/s3](contrib/s3)
-- **Security & Tokens**: [contrib/jwt](contrib/jwt)
-- **Telemetry & Logging**: [contrib/otel](contrib/otel), [contrib/zap](contrib/zap)
+- **Databases**: [adapters/sqlite](adapters/sqlite) (`modernc.org/sqlite`), [adapters/postgres](adapters/postgres) (`pgx/v5`), [adapters/mysql](adapters/mysql) (`go-sql-driver/mysql`)
+- **HTTP Engine**: [adapters/fasthttp](adapters/fasthttp) (`valyala/fasthttp` high-throughput `core.HTTPDriver` adapter; inbuilt `net/http` is the zero-dep default)
+- **Tokens**: [adapters/jwt](adapters/jwt) (JWT `auth.AuthProvider` & `auth.AccessTokenIssuer` wrapper)
 
 ---
 
-## 🤝 Contributing
+## Examples
 
-Contributions to Bourbon are warmly welcomed. Please follow these guidelines:
+- **[examples/todo](examples/todo)**: Minimal SSR CRUD application (SQLite + `schema.Blueprint` Go migrations + `cmd/seed` + `template.Engine` pages, layout-only CSS, no auth/cache).
+- **[examples/ecommerce](examples/ecommerce)**: Full SSR storefront (SQLite + `auth/providers/session` + `guards/bruteforce` + `cache/memcache` + `storage/localfs` disk uploads + layout-only CSS).
+- **[examples/chat](examples/chat)**: Realtime chat rooms (`framework/realtime` SSE + password-protected random rooms + Bun/React frontend with layout-only CSS).
+
+Frontend (`examples/chat/frontend`) and Docusaurus docs (`website/`) use **Bun only** (`bun install && bun run build`).
+
+---
+
+## Contributing
 
 1. Fork the repository and create your branch (`git checkout -b feature/my-feature`).
-2. Run test suites locally (`go test ./...`).
-3. Verify formatting using standard `gofmt`.
+2. Run static checks and tests locally (`go vet ./... && go test ./...`).
+3. Verify formatting using `gofmt`.
 4. Open a pull request against `main`.
 
 ---
 
-## 📄 License
+## License
 
 Distributed under the MIT License. See [LICENSE](LICENSE) for details.

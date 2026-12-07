@@ -1,0 +1,9 @@
+{
+  "title": "Operations",
+  "defaultOpen": true,
+  "pages": [
+    "observability-openapi",
+    "testing",
+    "cli-reference"
+  ]
+}

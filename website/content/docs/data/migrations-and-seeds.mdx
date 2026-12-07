@@ -1,0 +1,72 @@
+---
+title: Migrations
+description: Author fluent Go schema.Blueprint migrations, audit SQL with bourbon db dryrun, and apply versioned rollbacks safely.
+icon: GitCommitHorizontal
+---
+
+Bourbon’s Go migration runner pairs expressive `schema.Blueprint` definitions with strict dialect quoting across SQLite, PostgreSQL, and MySQL.
+
+## Creating Migrations
+
+Generate a timestamped `GoMigration` inside `paths.migrations_dir` (`db/migrations` by default):
+
+```bash
+bourbon db makemigrations create_orders_table
+```
+
+```go title="db/migrations/202612060001_create_orders_table.go"
+package migrations
+
+import (
+	"context"
+
+	"github.com/ishubhamsingh2e/bourbon/framework/database/migrator"
+	"github.com/ishubhamsingh2e/bourbon/framework/database/schema"
+)
+
+func init() {
+	migrator.RegisterGo(migrator.GoMigration{
+		Version: 202612060001,
+		Name:    "create_orders_table",
+		Up: func(ctx context.Context) error {
+			return schema.Create(ctx, "orders", func(t *schema.Blueprint) {
+				t.ID()
+				t.ForeignID("user_id").NotNull().References("users", "id").OnDelete("CASCADE")
+				t.String("sku", 64).NotNull()
+				t.Int("total_cents").NotNull().Default(0)
+				t.Timestamps()
+				t.Index("user_id", "sku")
+			})
+		},
+		Down: func(ctx context.Context) error {
+			return schema.DropIfExists(ctx, "orders")
+		},
+	})
+}
+
+func All() []migrator.GoMigration {
+	return migrator.DefaultGoRegistry.All()
+}
+```
+
+## CLI Schema Lifecycle Commands
+
+| Command | Action |
+| --- | --- |
+| `bourbon db makemigrations <name>` | Creates timestamped `schema.Blueprint` migration file |
+| `bourbon db dryrun` | Audits pending migrations and warns on destructive SQL without modifying DB |
+| `bourbon db migrate` | Executes all pending `Up` migrations atomically |
+| `bourbon db status` | Displays applied timestamps and pending versions |
+| `bourbon db rollback` | Executes the latest applied migration's `Down` handler |
+| `bourbon db reset` | Rolls back all migrations (blocked when `APP_ENV=production`) |
+
+## Embedding Migrations at Boot or Tests
+
+Execute migrations directly in `main.go` or in-memory SQLite integration tests using `migrator.NewGoRunner`:
+
+```go
+ctx := database.WithDB(context.Background(), db)
+if err := migrator.NewGoRunner(db, nil, migrations.All()...).Migrate(ctx); err != nil {
+	log.Fatalf("migration failed: %v", err)
+}
+```

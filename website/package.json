@@ -1,0 +1,41 @@
+{
+  "name": "bourbon-docs",
+  "version": "0.0.1",
+  "private": true,
+  "packageManager": "bun@1.2.22",
+  "scripts": {
+    "predev": "node scripts/sync-benchmarks.mjs && node scripts/sync-diagrams.mjs",
+    "dev": "next dev",
+    "prebuild": "node scripts/sync-benchmarks.mjs && node scripts/sync-diagrams.mjs",
+    "build": "next build",
+    "build:gh": "node scripts/sync-benchmarks.mjs && node scripts/sync-diagrams.mjs && NEXT_PUBLIC_BASE_PATH=/bourbon next build",
+    "postinstall": "fumadocs-mdx",
+    "typecheck": "fumadocs-mdx && tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "clsx": "^2.1.1",
+    "echarts": "^6.1.0",
+    "fumadocs-core": "^16.19.11",
+    "fumadocs-mdx": "^15.6.6",
+    "fumadocs-ui": "^16.19.11",
+    "lucide-react": "^1.88.0",
+    "next": "^16.5.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tailwind-merge": "^3.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "sharp": "^0.34.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=20.0"
+  }
+}

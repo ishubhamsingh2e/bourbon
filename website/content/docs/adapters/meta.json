@@ -1,0 +1,12 @@
+{
+  "title": "Adapters",
+  "defaultOpen": true,
+  "pages": [
+    "index",
+    "sqlite",
+    "postgres",
+    "mysql",
+    "fasthttp",
+    "jwt"
+  ]
+}

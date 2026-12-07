@@ -1,0 +1,151 @@
+---
+title: Realtime & Proxy
+description: Run high-throughput fasthttp REST APIs alongside a dedicated HTTP/2 realtime SSE server behind Caddy or Nginx.
+icon: Radio
+---
+
+While `fasthttp` excels at short-lived REST and HTML responses, modern browsers limit HTTP/1.1 connections per origin (typically 6 sockets), which stalls multiplexed Server-Sent Events (SSE) across tabs. Bourbon solves this cleanly with a **hybrid dual-server pattern**:
+
+- **Main Server (`:8080`)**: Runs `fasthttp` for REST APIs, SSR HTML, validation, and static bundles.
+- **Realtime Server (`:8081`)**: Runs `realtime.NewHTTP2Server` (`net/http` with `HTTP/1.1` + `HTTP/2` + `h2c` cleartext HTTP/2 enabled) managed automatically as a `core.Lifecycle` hook.
+- **Edge Proxy (`Caddy` / `Nginx`)**: Terminates public TLS, HTTP/2, and HTTP/3 (QUIC), sending `/api/*/stream` SSE traffic to `:8081` with buffering disabled and all other routes to `:8080`.
+
+```plantuml
+@startuml
+skinparam handwritten false
+skinparam monochrome false
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Helvetica"
+skinparam defaultFontSize 12
+skinparam roundcorner 4
+
+actor Browser
+participant "Caddy / Nginx\n(HTTPS + HTTP/2 + HTTP/3)" as Edge
+participant "fasthttp App\n(127.0.0.1:8080)" as Main
+participant "realtime.NewHTTP2Server\n(127.0.0.1:8081 h2c)" as RT
+queue "realtime.Hub\n(inprocess.New)" as Hub
+
+Browser -> Edge : GET /api/rooms/42/stream (HTTP/2 or HTTP/3)
+Edge -> RT : Proxy stream (h2c, flush immediately)
+RT -> Hub : hub.Subscribe("room:42")
+
+Browser -> Edge : POST /api/rooms/42/messages
+Edge -> Main : Proxy API request (HTTP/1.1 keep-alive)
+Main -> Hub : hub.Broadcast("room:42", msg)
+Hub --> RT : Push Message
+RT --> Browser : event: message\\ndata: {...}
+@enduml
+```
+
+## Wiring Both Servers in `main.go`
+
+```go
+type realtimeLifecycle struct{ srv *http.Server }
+
+func (l *realtimeLifecycle) Start(_ context.Context) error {
+	go func() { _ = l.srv.ListenAndServe() }()
+	return nil
+}
+
+func (l *realtimeLifecycle) Shutdown(ctx context.Context) error {
+	return l.srv.Shutdown(ctx)
+}
+
+func main() {
+	hub := inprocess.New()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/rooms/", streamHandler(hub))
+
+	app := core.New(
+		core.WithAddr(":8080"),
+		core.WithLifecycle(&realtimeLifecycle{
+			srv: realtime.NewHTTP2Server(":8081", mux),
+		}),
+	)
+
+	// Broadcast from a fasthttp handler on :8080
+	app.Router().Post("/api/rooms/{code}/messages", func(c *core.Context) error {
+		code := c.Param("code")
+		_ = hub.Broadcast(c.Context(), "room:"+code, realtime.Message{
+			Event:   "message",
+			Channel: "room:" + code,
+			Data:    map[string]string{"text": "hello"},
+		})
+		return c.NoContent(204)
+	})
+
+	_ = app.Run(context.Background())
+}
+```
+
+Inside the HTTP/2 handler, validate the bearer token with `tokens.Validate(token)` and stream SSE with `realtime.SSEHandler(hub, "room:"+code, 15*time.Second)(w, r)`.
+
+## Production Edge Proxy Configs
+
+<Tabs items={['Caddy (deploy/Caddyfile)', 'Nginx (deploy/nginx.conf)']}>
+<Tab value="Caddy (deploy/Caddyfile)">
+```caddyfile
+example.com {
+	@realtime {
+		path /api/*/stream /stream/*
+	}
+
+	handle @realtime {
+		reverse_proxy 127.0.0.1:8081 {
+			flush_interval -1
+			transport http {
+				versions h2c 2
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8080 {
+			transport http {
+				versions 1.1
+			}
+		}
+	}
+}
+```
+</Tab>
+
+<Tab value="Nginx (deploy/nginx.conf)">
+```nginx
+upstream bourbon_main {
+    server 127.0.0.1:8080;
+    keepalive 64;
+}
+
+upstream bourbon_realtime {
+    server 127.0.0.1:8081;
+    keepalive 32;
+}
+
+server {
+    listen 443 ssl;
+    listen 443 quic reuseport;
+    http2 on;
+    http3 on;
+    server_name example.com;
+    add_header Alt-Svc 'h3=":443"; ma=86400' always;
+
+    location ~ ^/api/.*/stream$ {
+        proxy_pass http://bourbon_realtime;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+
+    location / {
+        proxy_pass http://bourbon_main;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+}
+```
+</Tab>
+</Tabs>

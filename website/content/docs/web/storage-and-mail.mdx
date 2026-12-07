@@ -1,0 +1,46 @@
+---
+title: Storage & Mail
+description: Store uploaded files safely on local disk with path-traversal protection and send emails via SMTP or devmail in tests.
+icon: Mail
+---
+
+## Local Filesystem Storage (`framework/storage/localfs`)
+
+`localfs.New(rootDir, baseURL...)` stores objects relative to a canonicalized root directory (`Put`, `Get`, `Delete`, `Exists`, `Size`, `URL`) while rejecting directory traversal escapes (`../`):
+
+```go
+store, err := localfs.New("./storage/uploads", "/uploads")
+if err != nil {
+	log.Fatal(err)
+}
+
+if err := store.Put(ctx, "avatars/alice.png", fileReader); err != nil {
+	return err
+}
+
+publicURL, _ := store.URL(ctx, "avatars/alice.png")
+```
+
+## Mailers (`framework/mail`)
+
+Switch cleanly between `smtp.New(smtp.Config{...})` in production and `devmail.New()` in local development and integration tests:
+
+```go
+// Production SMTP
+mailer := smtp.New(smtp.Config{
+	Host:     "smtp.example.com",
+	Port:     587,
+	Username: os.Getenv("SMTP_USER"),
+	Password: os.Getenv("SMTP_PASS"),
+	From:     "noreply@example.com",
+})
+
+// In-memory test spy
+testMailer := devmail.New()
+_ = testMailer.Send(ctx, mail.Message{
+	To:      []string{"alice@example.com"},
+	Subject: "Verify your account",
+	Body:    "Click to verify.",
+})
+sent := testMailer.SentMessages()
+```

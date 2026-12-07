@@ -1,0 +1,59 @@
+---
+title: Events & Jobs
+description: Dispatch domain events in-process, run durable SQL-backed worker pools with lease heartbeats, and schedule cron tasks.
+icon: Workflow
+---
+
+Bourbon includes an in-process event bus, durable SQL job queue + worker pool (`sqlqueue` + `jobs.NewWorker`), and standard 5-field cron scheduler (`schedule/cron`)—zero Redis required to ship reliable background processing.
+
+## Domain Event Bus (`framework/events`)
+
+```go
+bus := inprocess.New(128)
+defer bus.Close()
+
+unsub := bus.SubscribeAsync("order.paid", func(ctx context.Context, e events.Event) error {
+	log.Info("fulfilling order", "payload", e.Payload())
+	return nil
+})
+defer unsub()
+
+_ = bus.Publish(ctx, events.NewEvent("order.paid", order.ID))
+```
+
+## Durable Job Queue & Worker (`framework/jobs`)
+
+Persist jobs into your primary SQL database (`sqlqueue.New`) with automatic lease reclamation, retries (`Nack`), dead-letter inspection (`ListDead`, `ReplayDead`), and worker pool concurrency:
+
+```go
+registry := jobs.NewRegistry()
+registry.Register("send_receipt", func(ctx context.Context, payload []byte) error {
+	return sendEmailReceipt(ctx, payload)
+})
+
+q := sqlqueue.New(db, &dialect.SQLiteDialect{}, registry)
+_ = q.EnsureSchema(ctx)
+
+worker := jobs.NewWorkerWithOptions(
+	q,
+	4,
+	[]string{"default"},
+	jobs.WithPollInterval(500*time.Millisecond),
+	jobs.WithLeaseDuration(30*time.Second),
+)
+
+// Attach to core.WithLifecycle(worker) or start directly
+_ = worker.Start(ctx)
+```
+
+## Cron Scheduler (`framework/schedule`)
+
+Run recurring tasks on intervals (`Every`) or standard cron expressions (`Cron`):
+
+```go
+sched := cron.New()
+sched.Every(5*time.Minute, cleanupExpiredTokens)
+_, _ = sched.Cron("0 2 * * *", nightlyReport)
+sched.Start(ctx)
+defer sched.Stop()
+```

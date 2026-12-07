@@ -1,0 +1,25 @@
+---
+title: Benchmarks
+description: Interactive container benchmark suite comparing Bourbon against Fiber, Axum, Gin, Express, Spring Boot, Django, and Laravel under 1 vCPU and 512 MB caps.
+icon: Gauge
+full: true
+---
+
+All benchmarks execute sequentially in isolated Docker containers capped strictly at **`1 vCPU (--cpus=1.0)`** and **`512 MB RAM (--memory=512m)`** serving an identical read-only JSON endpoint (`GET /api/user`) with zero manual tuning.
+
+<BenchmarkExplorer variant="full" />
+
+## Methodology & Hardware Environment
+
+- **Workload Generator**: Compiled Rust + Tokio HTTP/1.1 keep-alive swarm driver ramping virtual users across **15-second sustained stages** (`50 -> 100 -> 250 -> 500 -> 1000 -> 1500` VUs).
+- **Container Isolation**: Only one container runs at a time, with a 5-second cooldown window between runs and 1-second `docker stats` + `docker inspect` telemetry polling.
+- **Zero Tuning Policy**: Every framework runs with its documented default HTTP server and JSON encoder configuration (`fasthttp` + pooled `bytes.Buffer` for Bourbon; `express@^4.21.2` on Node 22 for Express).
+- **micro-benchmarks (`framework/benchmarks`, Apple M4)**:
+  - `BenchmarkRouterStaticMatching`: **`35.38 ns/op`, `0 B/op`, `0 allocs/op`**
+  - `BenchmarkRouterParametricMatching`: **`97.96 ns/op`, `48 B/op`, `3 allocs/op`**
+  - `BenchmarkMiddlewarePipelineOverhead`: **`1,333 ns/op`, `712 B/op`, `12 allocs/op`**
+  - `BenchmarkJSONBindingAndResponse`: **`1,581 ns/op`, `1,066 B/op`, `26 allocs/op`**
+
+## Why Bourbon Pairs `fasthttp` with HTTP/2 SSE
+
+Migrating Bourbon's main router and `core.Context` onto `valyala/fasthttp` boosted peak throughput under single-vCPU saturation from **17,806 RPS to 26,767.9 RPS** (`+50%` speedup) and cut median response latency down to **`1.39 ms`**, placing Bourbon right alongside bare Fiber (`28,334 RPS`) and Rust Axum (`29,427 RPS`) while keeping `net/http` HTTP/2 streams available via `realtime.NewHTTP2Server`.

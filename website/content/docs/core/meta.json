@@ -1,0 +1,11 @@
+{
+  "title": "Core",
+  "defaultOpen": true,
+  "pages": [
+    "lifecycle-and-di",
+    "routing",
+    "context",
+    "middleware",
+    "validation-and-errors"
+  ]
+}

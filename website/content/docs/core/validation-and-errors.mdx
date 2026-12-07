@@ -1,0 +1,96 @@
+---
+title: Validation
+description: Validate incoming payloads with struct tags or fluent rules and serialize RFC 7807 Problem Details errors automatically.
+icon: OctagonX
+---
+
+Bourbon keeps handler control flow linear: return an `error` from any controller or service and let `core.DefaultErrorHandler` or `core.WithStandardErrors` translate it into a structured HTTP JSON response.
+
+## Validation Approach 1: Struct Tags (`validate:"..."`)
+
+`framework/validation` provides reflection-based struct tag checking invoked automatically when a struct implements `Validate() error` or via `validation.ValidateStruct(&req)`:
+
+```go
+type RegisterRequest struct {
+	Email    string `json:"email" validate:"required,email"`
+	Username string `json:"username" validate:"required,min=3,max=32"`
+	Role     string `json:"role" validate:"in=member|admin"`
+}
+
+func (r *RegisterRequest) Validate() error {
+	return validation.ValidateStruct(r)
+}
+```
+
+When passed to `c.Bind(&req)`, Bourbon runs `r.Validate()` and automatically formats any `validation.Errors` slice into HTTP `422 Unprocessable Entity` RFC 7807 `invalid_params` entries.
+
+## Validation Approach 2: Fluent Schema Rules
+
+For dynamic maps or programmatic validation without struct tags, compose a `validation.SchemaValidator`:
+
+```go
+v := validation.New().
+	Field("email", validation.Required(), validation.Email()).
+	Field("password", validation.Required(), validation.MinLength(12)).
+	Field("tier", validation.In("free", "pro", "enterprise"))
+
+if err := v.Validate(payload); err != nil {
+	return err
+}
+```
+
+Built-in rule factories: `Required()`, `Email()`, `MinLength(n)`, `MaxLength(n)`, `Length(n)`, `Min(float64)`, `Max(float64)`, `In(vals...)`, and `Regex(pattern)`.
+
+## HTTP Errors & RFC 7807 Problem Details
+
+Return semantic HTTP errors anywhere in your call stack:
+
+```go
+if user == nil {
+	return core.NotFound("User not found")
+}
+if exists {
+	return core.Conflict("Email already registered")
+}
+```
+
+Helpers included in `framework/core`:
+- `core.BadRequest(msg, err...)` (`400`)
+- `core.Unauthorized(msg, err...)` (`401`)
+- `core.Forbidden(msg, err...)` (`403`)
+- `core.NotFound(msg, err...)` (`404`)
+- `core.Conflict(msg, err...)` (`409`)
+- `core.UnprocessableEntity(msg, err...)` (`422`)
+- `core.InternalError(msg, err...)` (`500`)
+
+### Mapping Domain Errors Centrally
+
+Attach `core.WithStandardErrors(log, ...mappings)` when creating `core.New(...)` to map sentinel domain errors to `application/problem+json` without leaking internal stack errors:
+
+```go
+app := core.New(
+	core.WithStandardErrors(log,
+		core.ErrorMapping{
+			Target: ErrInsufficientStock,
+			Status: http.StatusConflict,
+			Type:   "https://example.com/errors/out-of-stock",
+			Title:  "Insufficient Inventory",
+		},
+	),
+)
+```
+
+Rendered `422` validation payload:
+
+```json
+{
+  "type": "https://bourbon.dev/errors/validation",
+  "title": "Validation Failed",
+  "status": 422,
+  "detail": "One or more fields failed validation.",
+  "instance": "/api/register",
+  "invalid_params": [
+    { "name": "email", "reason": "must be a valid email address" }
+  ]
+}
+```

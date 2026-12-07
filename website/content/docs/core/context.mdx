@@ -1,0 +1,90 @@
+---
+title: Context
+description: Read parameters, bind JSON/query/form payloads safely, use generic core.Typed endpoints, and write pooled responses via *core.Context.
+icon: ArrowLeftRight
+---
+
+Every Bourbon handler receives a pooled `*core.Context` (`core.HandlerFunc = func(c *core.Context) error`) backed by `core.Transport` (inbuilt `net/http` by default, or `adapters/fasthttp` when configured).
+
+## Reading Path, Query & Headers
+
+`*core.Context` includes typed helpers with safe defaults:
+
+```go
+func (ctrl *OrderController) Show(c *core.Context) error {
+	id, err := c.ParamInt64("id")
+	if err != nil {
+		return core.BadRequest("invalid order id", err)
+	}
+
+	page := c.QueryInt("page", 1)
+	currency := c.QueryDefault("currency", "USD")
+	reqID := c.Header("X-Request-ID")
+	_ = reqID
+
+	return c.JSON(200, map[string]any{
+		"order_id": id,
+		"page":     page,
+		"currency": currency,
+	})
+}
+```
+
+### Path & Query Helpers
+
+- Path parameters: `c.Param(key)`, `c.ParamDefault(key, fallback)`, `c.ParamInt(key)`, `c.ParamInt64(key)`, `c.ParamBool(key)`.
+- Query parameters: `c.Query(key)`, `c.QueryDefault(key, fallback)`, `c.QueryInt(key, fallback)`.
+- Metadata & headers: `c.Method()`, `c.Path()`, `c.Header(key)`, `c.ClientIP()`, `c.SetHeader(key, val)`, `c.WithHeader(key, val)`.
+
+## Binding Payloads
+
+`c.Bind(&dto)` automatically decodes JSON, `application/x-www-form-urlencoded`, or multipart forms based on `Content-Type`, enforcing `core.WithMaxBodyBytes` (`1 MiB` default) and automatically calling `Validate() error` if your DTO implements `core.Validator`!
+
+```go
+type CreateOrderRequest struct {
+	SKU      string `json:"sku" form:"sku" validate:"required,min=3"`
+	Quantity int    `json:"quantity" form:"quantity" validate:"min=1,max=100"`
+}
+
+func (ctrl *OrderController) Create(c *core.Context) error {
+	var req CreateOrderRequest
+	if err := c.Bind(&req); err != nil {
+		return err
+	}
+	return c.JSON(201, req)
+}
+```
+
+Or bind query parameters directly with `c.BindQuery(&filter)`.
+
+## Strongly Typed Generic Endpoints (`core.Typed`)
+
+Prefer pure request-in/response-out handler signatures that keep `*core.Context` boilerplate out of your business logic? Wrap pure functions with `core.Typed[Req, Res]`:
+
+```go
+type LookupReq struct {
+	Query string `query:"q" validate:"required"`
+	Limit int    `query:"limit"`
+}
+
+type LookupRes struct {
+	Count int      `json:"count"`
+	Items []string `json:"items"`
+}
+
+r.Get("/api/search", core.Typed(func(ctx context.Context, req LookupReq) (LookupRes, error) {
+	items := searchIndex(ctx, req.Query, req.Limit)
+	return LookupRes{Count: len(items), Items: items}, nil
+}))
+```
+
+`core.Typed` automatically calls `c.BindQuery` on `GET`/`HEAD`/`DELETE`, `c.Bind` on `POST`/`PUT`/`PATCH`, returns `204 No Content` when `Res` is an empty struct `struct{}`, and writes `200 OK` JSON otherwise.
+
+## Writing Responses
+
+- `c.JSON(code, data)` — Serializes using a pooled `bytes.Buffer` and sets `Content-Type: application/json; charset=utf-8` + `X-Content-Type-Options: nosniff`.
+- `c.XML(code, data)` — Indented XML with XML declaration.
+- `c.HTML(code, body)` — UTF-8 HTML document response.
+- `c.View(code, "todos/index.html", data)` — Renders via the `view.Renderer` attached by `core.WithRenderer(...)`.
+- `c.Respond(code, templateName, data)` — Negotiates JSON, XML, HTML template, or plain text via `Accept` header or `?format=json`.
+- `c.Text(code, str)`, `c.File(path)`, `c.Redirect(code, target)`, `c.NoContent(code)`.

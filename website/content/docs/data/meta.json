@@ -1,0 +1,10 @@
+{
+  "title": "Data & Security",
+  "defaultOpen": true,
+  "pages": [
+    "database-and-models",
+    "migrations-and-seeds",
+    "auth-and-rbac",
+    "cache-and-sessions"
+  ]
+}

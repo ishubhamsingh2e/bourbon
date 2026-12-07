@@ -1,0 +1,79 @@
+---
+title: Routing
+description: Match static, typed-parameter, group, versioned, and REST resource routes on Bourbon's unified Radix Trie router and middleware package.
+icon: Route
+---
+
+`framework/router` unifies Bourbon's Radix Trie routing engine and standard HTTP middlewares (`Recovery`, `Logger`, `RequestID`, `CORS`, `CSRF`, `SecurityHeaders`, `RateLimit`, `Session`, `Static`, `Timeout`, `WithDB`, `Defaults`). By default `router.NewApp()` runs on Go's inbuilt `net/http` server and can be swapped to `adapters/fasthttp` via `core.WithHTTPDriver`.
+
+## Registering Routes
+
+Access the router from `app.Router()` and register handlers using HTTP method helpers:
+
+```go
+r := app.Router()
+
+r.Get("/healthz", health.Liveness())
+r.Post("/api/orders", ctrl.Create)
+r.Put("/api/orders/{id}", ctrl.Replace)
+r.Patch("/api/orders/{id}", ctrl.Update)
+r.Delete("/api/orders/{id}", ctrl.Destroy)
+```
+
+## Typed Path Parameters
+
+In addition to plain `{id}` captures and `*` catch-all suffixes, Bourbon supports built-in parameter constraints with automatic fallthrough (`404` when a pattern constraint does not match):
+
+```go
+r.Get("/users/new", ctrl.NewForm)            // static wins first
+r.Get("/users/{id:int}", ctrl.ShowInt)       // signed integers: 42, -7
+r.Get("/orders/{id:uuid}", ctrl.ShowUUID)    // UUID v4/standard format
+r.Get("/posts/{slug:slug}", ctrl.ShowSlug)   // lowercase alphanumeric & hyphens
+r.Get("/prices/{amount:float}", ctrl.Price)  // floating point
+r.Get("/flags/{active:bool}", ctrl.Flag)     // true / false
+r.Get("/items/{sku:[A-Z]{3}-[0-9]{2}}", ctrl.Item) // custom regex
+r.Get("/files/*", ctrl.ServeFile)            // wildcard remainder
+```
+
+## Groups, Prefixes & API Versioning
+
+Organize routes and scoped middleware with `Route`, `Group`, `With`, and `Version`:
+
+```go
+// Scoped path prefix
+r.Route("/api", func(api router.Router[core.HandlerFunc]) {
+	// Middleware applied only within this sub-group
+	api.With(authbourbon.RequireAuth(authManager)).Group(func(authed router.Router[core.HandlerFunc]) {
+		authed.Get("/me", profileCtrl.Me)
+		authed.Post("/tokens/revoke", authCtrl.Revoke)
+	})
+
+	// Prefix routes with /v1
+	router.Version(api, "v1", func(v1 router.Router[core.HandlerFunc]) {
+		v1.Get("/catalog", catalogCtrl.List)
+	})
+})
+```
+
+## REST Resource Controller
+
+Mount standard CRUD endpoints for a resource using `router.Resource` (implementing `Index`, `Show`, `Create`, `Update`, `Delete` on `router.ResourceController[core.HandlerFunc]`):
+
+```go
+router.Resource(r, "/api/articles", articleController)
+// Registers: GET /api/articles, GET /api/articles/{id},
+// POST /api/articles, PUT /api/articles/{id}, DELETE /api/articles/{id}
+```
+
+## Bridging Standard `net/http` Handlers
+
+When integrating third-party `http.Handler` utilities (metrics exporters, Swagger assets, pprof, or SSE endpoints), use `core.WrapHTTP` or `r.Mount`:
+
+```go
+r.Get("/metrics", core.WrapHTTP(metrics.HandlerFunc()))
+r.Mount("/debug/pprof", pprofMux) // adapts http.Handler via fasthttpadaptor
+```
+
+<Callout type="info" title="Long-lived SSE streams">
+Because HTTP/1.1 connection limits affect multiplexed browser tabs, Bourbon also provides `realtime.NewHTTP2Server` so dedicated SSE endpoints can run over HTTP/2 (`:8081`) behind Caddy or Nginx. See [Realtime SSE & Edge Proxy](/docs/web/realtime-and-proxy).
+</Callout>
