@@ -1,0 +1,65 @@
+name: Lint & Security
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  lint:
+    name: golangci-lint (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - framework
+          - cli
+          - adapters/sqlite
+          - adapters/postgres
+          - adapters/mysql
+          - adapters/jwt
+          - examples/todo
+          - examples/ecommerce
+          - examples/chat
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: true
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: latest
+          working-directory: ${{ matrix.module }}
+
+  security:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: true
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Run govulncheck across workspace modules
+        shell: bash
+        run: |
+          for mod in framework cli adapters/sqlite adapters/postgres adapters/mysql adapters/jwt examples/todo examples/ecommerce examples/chat; do
+            echo "::group::Checking $mod"
+            (cd "$mod" && govulncheck ./...)
+            echo "::endgroup::"
+          done

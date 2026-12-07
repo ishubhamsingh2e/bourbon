@@ -5,7 +5,8 @@ project_name: bourbon
 
 builds:
   - id: bourbon-cli
-    main: ./cmd/bourbon
+    dir: cli
+    main: .
     binary: bourbon
     env:
       - CGO_ENABLED=0
@@ -17,15 +18,17 @@ builds:
       - amd64
       - arm64
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w -X github.com/ishubhamsingh2e/bourbon/cli/internal/commands.Version={{.Version}}
 
 archives:
   - id: default
-    format: tar.gz
+    formats:
+      - tar.gz
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
-        format: zip
+        formats:
+          - zip
 
 checksum:
   name_template: 'checksums.txt'

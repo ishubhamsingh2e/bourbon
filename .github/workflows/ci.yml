@@ -13,7 +13,7 @@ jobs:
     strategy:
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
-        go-version: [ '1.22', '1.23' ]
+        go-version: [ '1.25.x' ]
 
     steps:
     - name: Checkout Code
@@ -24,18 +24,32 @@ jobs:
       with:
         go-version: ${{ matrix.go-version }}
         cache: true
+        cache-dependency-path: |
+          framework/go.sum
+          cli/go.sum
+          examples/todo/go.sum
+          examples/ecommerce/go.sum
+          examples/chat/go.sum
 
-    - name: Verify Go Modules
-      run: go mod verify
+    - name: Test Isolated Framework Module (Zero Driver Leakage)
+      shell: bash
+      run: |
+        cd framework
+        GOWORK=off go mod verify
+        GOWORK=off go vet ./...
+        GOWORK=off go test -v -race -coverprofile=../coverage.txt -covermode=atomic ./...
 
-    - name: Run Static Analysis (go vet)
-      run: go vet ./...
-
-    - name: Run Test Suite with Race Detector
-      run: go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...
+    - name: Vet and Test Workspace Modules
+      shell: bash
+      run: |
+        for mod in cli adapters/sqlite adapters/postgres adapters/mysql adapters/jwt examples/todo examples/ecommerce examples/chat; do
+          echo "::group::Testing $mod"
+          (cd "$mod" && go vet ./... && go test -v -race ./...)
+          echo "::endgroup::"
+        done
 
     - name: Upload Coverage Report
-      if: matrix.os == 'ubuntu-latest' && matrix.go-version == '1.23'
+      if: matrix.os == 'ubuntu-latest'
       uses: codecov/codecov-action@v4
       with:
         files: coverage.txt

@@ -1,0 +1,57 @@
+package {{.Package}}
+
+import (
+	"net/http"
+
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
+{{- range .Imports }}
+	"{{.}}"
+{{- end }}
+)
+
+// {{.Pascal}}Controller handles HTTP endpoints for {{.Plural}}.
+type {{.Pascal}}Controller struct {
+	service *{{.ServiceRef.Qualifier}}{{.Pascal}}Service
+}
+
+// New{{.Pascal}}Controller constructs a {{.Pascal}}Controller.
+func New{{.Pascal}}Controller(s *{{.ServiceRef.Qualifier}}{{.Pascal}}Service) *{{.Pascal}}Controller {
+	if s == nil {
+		s = {{.ServiceRef.Qualifier}}New{{.Pascal}}Service(nil)
+	}
+	return &{{.Pascal}}Controller{service: s}
+}
+
+func (ctrl *{{.Pascal}}Controller) Index(c *core.Context) error {
+	items, err := ctrl.service.List(c.Context())
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]any{"data": items})
+}
+
+func (ctrl *{{.Pascal}}Controller) Show(c *core.Context) error {
+	item, err := ctrl.service.GetByID(c.Context(), c.Param("id"))
+	if err != nil {
+		return core.NotFound("{{.Pascal}} not found", err)
+	}
+	return c.JSON(http.StatusOK, item)
+}
+
+func (ctrl *{{.Pascal}}Controller) Create(c *core.Context) error {
+	var item {{.ModelRef.Qualifier}}{{.Pascal}}
+	if err := c.BindJSON(&item); err != nil {
+		return err
+	}
+	if err := ctrl.service.Create(c.Context(), &item); err != nil {
+		return err
+	}
+	return c.JSON(http.StatusCreated, item)
+}
+
+func (ctrl *{{.Pascal}}Controller) Delete(c *core.Context) error {
+	if err := ctrl.service.Delete(c.Context(), c.Param("id")); err != nil {
+		return core.NotFound("{{.Pascal}} not found", err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}

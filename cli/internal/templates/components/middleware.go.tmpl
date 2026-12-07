@@ -1,0 +1,12 @@
+package {{.Package}}
+
+import "github.com/ishubhamsingh2e/bourbon/framework/core"
+
+// {{.Pascal}} intercepts requests matching routes where it is mounted.
+func {{.Pascal}}() core.MiddlewareFunc[core.HandlerFunc] {
+	return func(next core.HandlerFunc) core.HandlerFunc {
+		return func(c *core.Context) error {
+			return next(c)
+		}
+	}
+}

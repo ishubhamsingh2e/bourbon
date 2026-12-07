@@ -1,0 +1,37 @@
+package {{.Package}}
+
+import (
+	"context"
+{{- range .Imports }}
+	"{{.}}"
+{{- end }}
+)
+
+// {{.Pascal}}Service coordinates business operations for {{.Plural}}.
+type {{.Pascal}}Service struct {
+	repo {{.RepoRef.Qualifier}}{{.Pascal}}Repository
+}
+
+// New{{.Pascal}}Service constructs a {{.Pascal}}Service backed by repo.
+func New{{.Pascal}}Service(repo {{.RepoRef.Qualifier}}{{.Pascal}}Repository) *{{.Pascal}}Service {
+	if repo == nil {
+		repo = {{.RepoRef.Qualifier}}New{{.Pascal}}Repository()
+	}
+	return &{{.Pascal}}Service{repo: repo}
+}
+
+func (s *{{.Pascal}}Service) List(ctx context.Context) ([]*{{.ModelRef.Qualifier}}{{.Pascal}}, error) {
+	return s.repo.FindAll(ctx)
+}
+
+func (s *{{.Pascal}}Service) GetByID(ctx context.Context, id string) (*{{.ModelRef.Qualifier}}{{.Pascal}}, error) {
+	return s.repo.FindByID(ctx, id)
+}
+
+func (s *{{.Pascal}}Service) Create(ctx context.Context, item *{{.ModelRef.Qualifier}}{{.Pascal}}) error {
+	return s.repo.Save(ctx, item)
+}
+
+func (s *{{.Pascal}}Service) Delete(ctx context.Context, id string) error {
+	return s.repo.Delete(ctx, id)
+}

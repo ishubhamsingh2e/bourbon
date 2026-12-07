@@ -1,0 +1,21 @@
+package {{.Package}}
+
+import (
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
+	"github.com/ishubhamsingh2e/bourbon/framework/router"
+{{- range .Imports }}
+	"{{.}}"
+{{- end }}
+)
+
+// RegisterRoutes mounts {{.Plural}} routes on r.
+func RegisterRoutes(r router.Router[core.HandlerFunc], service *{{.ServiceRef.Qualifier}}{{.Pascal}}Service) {
+	ctrl := {{.CtrlRef.Qualifier}}New{{.Pascal}}Controller(service)
+
+	r.Route("/{{.Plural}}", func(g router.Router[core.HandlerFunc]) {
+		g.Get("/", ctrl.Index)
+		g.Post("/", ctrl.Create)
+		g.Get("/{id}", ctrl.Show)
+		g.Delete("/{id}", ctrl.Delete)
+	})
+}

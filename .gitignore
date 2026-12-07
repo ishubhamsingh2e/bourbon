@@ -1,22 +1,42 @@
 # Binaries
+/bourbon
 /bourbon-cli
+/bourbon-cli.exe
+/bourbon.exe
+/cli/cli
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
+*.bin
+*.a
+*.o
+*.obj
+*.lib
+
+# Build & release folders
+bin/
+dist/
+build/
+out/
+release/
+target/
 
 # Test binary, built with `go test -c`
 *.test
 
-# Output of the go coverage tool
+# Output of the go coverage & profiling tools
 *.out
+coverage.*
+*.prof
+*.pprof
 
 # Dependency directories (remove the comment below to include it)
 vendor/
 
-# Go workspace file
-go.work
+# Temporary workspace sum
+go.work.sum
 
 # IDE
 .idea/
@@ -34,14 +54,29 @@ tmp/
 *.tmp
 *.log
 
-# binary files
-/bourbon-cli
-/bourbon-cli.exe
-bin/
-/bourbon.exe
-
 # AI
-graphify-out
+graphify-out/
 
 # Databases
 *.db
+
+# Docs website build & deps
+website/node_modules/
+website/.next/
+website/.source/
+website/out/
+website/.docusaurus/
+website/build/
+
+# Chat React frontend (Bun)
+examples/chat/frontend/node_modules/
+examples/chat/frontend/dist/
+
+# Isolated load benchmark suite outputs & environments
+benchmarks/results/
+benchmarks/.venv/
+benchmarks/runner/target/
+
+# Ignore example app db and runtime storage
+examples/*/*.db
+examples/*/storage/

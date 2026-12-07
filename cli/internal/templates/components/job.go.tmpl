@@ -1,0 +1,25 @@
+package {{.Package}}
+
+import "context"
+
+// {{.Pascal}}Job represents a background job for {{.Snake}}.
+type {{.Pascal}}Job struct {
+	Payload []byte
+}
+
+// New{{.Pascal}}Job constructs a {{.Pascal}}Job.
+func New{{.Pascal}}Job(payload []byte) *{{.Pascal}}Job {
+	return &{{.Pascal}}Job{Payload: payload}
+}
+
+func (j *{{.Pascal}}Job) Name() string {
+	return "{{.Snake}}"
+}
+
+func (j *{{.Pascal}}Job) PayloadData() []byte {
+	return j.Payload
+}
+
+func (j *{{.Pascal}}Job) Execute(_ context.Context) error {
+	return nil
+}

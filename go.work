@@ -1,0 +1,14 @@
+go 1.26.0
+
+use (
+	./framework
+	./cli
+	./adapters/sqlite
+	./adapters/postgres
+	./adapters/mysql
+	./adapters/jwt
+	./adapters/fasthttp
+	./examples/todo
+	./examples/ecommerce
+	./examples/chat
+)

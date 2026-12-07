@@ -1,0 +1,11 @@
+package {{.Package}}
+
+import "time"
+
+// {{.Pascal}} represents the {{.Snake}} domain entity.
+type {{.Pascal}} struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}

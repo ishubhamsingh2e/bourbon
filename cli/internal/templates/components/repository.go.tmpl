@@ -1,0 +1,83 @@
+package {{.Package}}
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+{{- range .Imports }}
+	"{{.}}"
+{{- end }}
+)
+
+// Err{{.Pascal}}NotFound is returned when a requested {{.Snake}} does not exist.
+var Err{{.Pascal}}NotFound = errors.New("{{.Snake}} not found")
+
+// {{.Pascal}}Repository defines persistence operations for {{.Plural}}.
+type {{.Pascal}}Repository interface {
+	FindAll(ctx context.Context) ([]*{{.ModelRef.Qualifier}}{{.Pascal}}, error)
+	FindByID(ctx context.Context, id string) (*{{.ModelRef.Qualifier}}{{.Pascal}}, error)
+	Save(ctx context.Context, item *{{.ModelRef.Qualifier}}{{.Pascal}}) error
+	Delete(ctx context.Context, id string) error
+}
+
+type inMemory{{.Pascal}}Repository struct {
+	mu    sync.RWMutex
+	items map[string]*{{.ModelRef.Qualifier}}{{.Pascal}}
+}
+
+// New{{.Pascal}}Repository constructs an in-memory {{.Snake}} repository.
+func New{{.Pascal}}Repository() {{.Pascal}}Repository {
+	return &inMemory{{.Pascal}}Repository{
+		items: make(map[string]*{{.ModelRef.Qualifier}}{{.Pascal}}),
+	}
+}
+
+func (r *inMemory{{.Pascal}}Repository) FindAll(_ context.Context) ([]*{{.ModelRef.Qualifier}}{{.Pascal}}, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	out := make([]*{{.ModelRef.Qualifier}}{{.Pascal}}, 0, len(r.items))
+	for _, item := range r.items {
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func (r *inMemory{{.Pascal}}Repository) FindByID(_ context.Context, id string) (*{{.ModelRef.Qualifier}}{{.Pascal}}, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	item, ok := r.items[id]
+	if !ok {
+		return nil, Err{{.Pascal}}NotFound
+	}
+	return item, nil
+}
+
+func (r *inMemory{{.Pascal}}Repository) Save(_ context.Context, item *{{.ModelRef.Qualifier}}{{.Pascal}}) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if item.ID == "" {
+		item.ID = time.Now().UTC().Format("20060102150405.000000")
+	}
+	now := time.Now().UTC()
+	if item.CreatedAt.IsZero() {
+		item.CreatedAt = now
+	}
+	item.UpdatedAt = now
+	r.items[item.ID] = item
+	return nil
+}
+
+func (r *inMemory{{.Pascal}}Repository) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if _, ok := r.items[id]; !ok {
+		return Err{{.Pascal}}NotFound
+	}
+	delete(r.items, id)
+	return nil
+}
