@@ -86,17 +86,30 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
 
-	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+	"github.com/ishubhamsingh2e/bourbon/framework/config"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
 )
 
+type Settings struct {
+	AppName string `env:"APP_NAME,default=bourbon-app"`
+	Host    string `env:"HOST,default=0.0.0.0"`
+	Port    int    `env:"PORT,default=8080"`
+}
+
+func (s Settings) Addr() string {
+	return fmt.Sprintf("%s:%d", s.Host, s.Port)
+}
+
 func main() {
-	cfg := config.LoadFromEnv()
+	var cfg Settings
+	_ = config.LoadEnv(&cfg, ".env")
+
 	application := router.NewApp(
 		core.WithAddr(cfg.Addr()),
 	)
@@ -108,10 +121,9 @@ func main() {
 	r.Use(router.CORS())
 	r.Use(router.Timeout(15 * time.Second))
 
-	r.Handle("/healthz", core.WrapHTTP(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"healthy"}`))
-	})))
+	r.Handle("/healthz", func(c *core.Context) error {
+		return c.JSON(http.StatusOK, map[string]string{"status": "healthy"})
+	})
 
 	r.Prefix("/api/v1", func(v1 router.Router[core.HandlerFunc]) {
 		v1.Handle("/hello", router.Methods(router.MethodHandlers{
@@ -123,7 +135,7 @@ func main() {
 		}))
 	})
 
-	log.Printf("Starting %s on %s:%d", cfg.App.Name, cfg.HTTP.Host, cfg.HTTP.Port)
+	log.Printf("Starting %s on %s", cfg.AppName, cfg.Addr())
 	if err := application.Run(context.Background()); err != nil {
 		log.Fatalf("Server terminated: %v", err)
 	}
