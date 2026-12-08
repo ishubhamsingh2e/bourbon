@@ -819,7 +819,7 @@ func eagerLoadSlice(ctx context.Context, q database.Queryer, d dialect.Dialect, 
 		seenKeys := make(map[any]struct{})
 		for i := 0; i < itemsVal.Len(); i++ {
 			item := itemsVal.Index(i)
-			if item.Kind() == reflect.Ptr {
+			if item.Kind() == reflect.Pointer {
 				if item.IsNil() {
 					continue
 				}
@@ -878,7 +878,7 @@ func eagerLoadSlice(ctx context.Context, q database.Queryer, d dialect.Dialect, 
 
 		for i := 0; i < itemsVal.Len(); i++ {
 			rv := itemsVal.Index(i)
-			if rv.Kind() == reflect.Ptr {
+			if rv.Kind() == reflect.Pointer {
 				if rv.IsNil() {
 					continue
 				}
@@ -894,7 +894,7 @@ func eagerLoadSlice(ctx context.Context, q database.Queryer, d dialect.Dialect, 
 			case rel.IsSlice:
 				newSlice := reflect.MakeSlice(rel.FieldType, 0, len(matches))
 				for _, m := range matches {
-					if rel.FieldType.Elem().Kind() == reflect.Ptr {
+					if rel.FieldType.Elem().Kind() == reflect.Pointer {
 						ptr := reflect.New(rel.ElemType)
 						ptr.Elem().Set(m)
 						newSlice = reflect.Append(newSlice, ptr)
@@ -903,7 +903,7 @@ func eagerLoadSlice(ctx context.Context, q database.Queryer, d dialect.Dialect, 
 					}
 				}
 				destField.Set(newSlice)
-			case rel.FieldType.Kind() == reflect.Ptr:
+			case rel.FieldType.Kind() == reflect.Pointer:
 				ptr := reflect.New(rel.ElemType)
 				ptr.Elem().Set(matches[0])
 				destField.Set(ptr)
@@ -1040,7 +1040,7 @@ func eagerLoadManyToManySlice(ctx context.Context, q database.Queryer, d dialect
 	seenParent := make(map[any]struct{})
 	for i := 0; i < itemsVal.Len(); i++ {
 		item := itemsVal.Index(i)
-		if item.Kind() == reflect.Ptr {
+		if item.Kind() == reflect.Pointer {
 			if item.IsNil() {
 				continue
 			}
@@ -1132,7 +1132,7 @@ func eagerLoadManyToManySlice(ctx context.Context, q database.Queryer, d dialect
 
 	for i := 0; i < itemsVal.Len(); i++ {
 		rv := itemsVal.Index(i)
-		if rv.Kind() == reflect.Ptr {
+		if rv.Kind() == reflect.Pointer {
 			if rv.IsNil() {
 				continue
 			}
@@ -1149,7 +1149,7 @@ func eagerLoadManyToManySlice(ctx context.Context, q database.Queryer, d dialect
 			if !ok {
 				continue
 			}
-			if rel.FieldType.Elem().Kind() == reflect.Ptr {
+			if rel.FieldType.Elem().Kind() == reflect.Pointer {
 				ptr := reflect.New(rel.ElemType)
 				ptr.Elem().Set(elem)
 				destSlice = reflect.Append(destSlice, ptr)

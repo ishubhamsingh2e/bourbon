@@ -16,7 +16,7 @@ func ValidateStruct(target any) error {
 	}
 
 	val := reflect.ValueOf(target)
-	if val.Kind() == reflect.Ptr {
+	if val.Kind() == reflect.Pointer {
 		if val.IsNil() {
 			return nil
 		}

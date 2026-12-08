@@ -13,11 +13,11 @@ func TestMigrateMissingRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	var stdout, stderr bytes.Buffer
 	runner := NewRunner(&stdout, &stderr)
@@ -38,11 +38,11 @@ func TestMigrateCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	var stdout, stderr bytes.Buffer
 	runner := NewRunner(&stdout, &stderr)
@@ -79,11 +79,11 @@ func TestMigrateWithRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	// Create a minimal go.mod and cmd/migrate/main.go
 	_ = os.WriteFile("go.mod", []byte("module testmig\n\ngo 1.23\n"), 0644)

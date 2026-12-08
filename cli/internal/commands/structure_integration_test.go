@@ -35,7 +35,7 @@ func TestCustomMigrationsAndBuildDryRun(t *testing.T) {
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(filepath.Join(root, "internal", "domain"))
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	var stdout, stderr bytes.Buffer
 	runner := NewRunner(&stdout, &stderr)
@@ -94,7 +94,7 @@ func TestGeneratedComponentsCompileAcrossAllStructures(t *testing.T) {
 
 			oldWd, _ := os.Getwd()
 			_ = os.Chdir(projDir)
-			defer os.Chdir(oldWd)
+			defer func() { _ = os.Chdir(oldWd) }()
 
 			var stdout, stderr bytes.Buffer
 			runner := NewRunner(&stdout, &stderr)

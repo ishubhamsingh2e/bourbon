@@ -201,7 +201,7 @@ func parseRelationTag(ownerName string, field reflect.StructField, tag string) (
 	if isSlice {
 		elem = elem.Elem()
 	}
-	if elem.Kind() == reflect.Ptr {
+	if elem.Kind() == reflect.Pointer {
 		elem = elem.Elem()
 	}
 

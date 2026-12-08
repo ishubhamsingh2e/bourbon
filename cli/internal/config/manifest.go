@@ -276,24 +276,24 @@ func FindProjectRoot(startDir string) (string, *Manifest, error) {
 func (m *Manifest) FormatYAML() string {
 	var sb strings.Builder
 
-	sb.WriteString(fmt.Sprintf("version: \"%s\"\n\n", m.Version))
+	fmt.Fprintf(&sb, "version: \"%s\"\n\n", m.Version)
 
 	sb.WriteString("project:\n")
-	sb.WriteString(fmt.Sprintf("  name: \"%s\"\n", m.Project.Name))
-	sb.WriteString(fmt.Sprintf("  profile: \"%s\"\n", m.Project.Profile))
-	sb.WriteString(fmt.Sprintf("  structure: \"%s\"\n", m.Project.Structure))
-	sb.WriteString(fmt.Sprintf("  go_module: \"%s\"\n", m.Project.GoModule))
+	fmt.Fprintf(&sb, "  name: \"%s\"\n", m.Project.Name)
+	fmt.Fprintf(&sb, "  profile: \"%s\"\n", m.Project.Profile)
+	fmt.Fprintf(&sb, "  structure: \"%s\"\n", m.Project.Structure)
+	fmt.Fprintf(&sb, "  go_module: \"%s\"\n", m.Project.GoModule)
 	if m.Project.Entrypoint != "" {
-		sb.WriteString(fmt.Sprintf("  entrypoint: \"%s\"\n", m.Project.Entrypoint))
+		fmt.Fprintf(&sb, "  entrypoint: \"%s\"\n", m.Project.Entrypoint)
 	}
 	if m.Project.MigrateCmd != "" {
-		sb.WriteString(fmt.Sprintf("  migrate_cmd: \"%s\"\n", m.Project.MigrateCmd))
+		fmt.Fprintf(&sb, "  migrate_cmd: \"%s\"\n", m.Project.MigrateCmd)
 	}
 	sb.WriteString("\n")
 
 	sb.WriteString("paths:\n")
-	sb.WriteString(fmt.Sprintf("  source_dir: \"%s\"\n", m.Paths.SourceDir))
-	sb.WriteString(fmt.Sprintf("  migrations_dir: \"%s\"\n", m.Paths.MigrationsDir))
+	fmt.Fprintf(&sb, "  source_dir: \"%s\"\n", m.Paths.SourceDir)
+	fmt.Fprintf(&sb, "  migrations_dir: \"%s\"\n", m.Paths.MigrationsDir)
 
 	if len(m.Paths.Overrides) > 0 {
 		keys := make([]string, 0, len(m.Paths.Overrides))
@@ -302,7 +302,7 @@ func (m *Manifest) FormatYAML() string {
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			sb.WriteString(fmt.Sprintf("  %s: \"%s\"\n", k, m.Paths.Overrides[k]))
+			fmt.Fprintf(&sb, "  %s: \"%s\"\n", k, m.Paths.Overrides[k])
 		}
 	}
 

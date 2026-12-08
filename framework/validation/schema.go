@@ -26,7 +26,7 @@ func ExportFieldSchemas(target any) []FieldSchema {
 		return nil
 	}
 	t := reflect.TypeOf(target)
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -56,7 +56,7 @@ func ExportFieldSchemas(target any) []FieldSchema {
 }
 
 func schemaTypeName(t reflect.Type) string {
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	switch t.Kind() {

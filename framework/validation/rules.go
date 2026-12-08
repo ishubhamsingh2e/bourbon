@@ -18,7 +18,7 @@ func (r *requiredRule) Validate(ctx context.Context, field string, value any) er
 		return FieldError{Field: field, Tag: "required", Message: "field is required"}
 	}
 	rv := reflect.ValueOf(value)
-	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
+	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
 		if rv.IsNil() {
 			return FieldError{Field: field, Tag: "required", Message: "field is required"}
 		}

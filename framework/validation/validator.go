@@ -106,7 +106,7 @@ func cachedStructFields(typ reflect.Type) []cachedFieldInfo {
 
 func structToMap(target any) map[string]any {
 	val := reflect.ValueOf(target)
-	if val.Kind() == reflect.Ptr {
+	if val.Kind() == reflect.Pointer {
 		if val.IsNil() {
 			return map[string]any{}
 		}

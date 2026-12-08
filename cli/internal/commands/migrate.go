@@ -109,7 +109,7 @@ func runEphemeralGoMigrations(cmd *cobra.Command, rootDir, migDir string, manife
 	if err := os.MkdirAll(tmpDir, 0755); err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	driverImport := ""
 	if dsn != "" {
@@ -143,7 +143,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		defer opened.Close()
+		defer func() { _ = opened.Close() }()
 		db = opened
 	}
 	if err := migrator.RunGoCLI(context.Background(), db, nil, os.Stdout, os.Args[1:]...); err != nil {

@@ -253,7 +253,7 @@ func extractPathParameters(pattern string, paramTypes map[string]string) []Param
 }
 
 func (b *Builder) registerTypeSchemaLocked(t reflect.Type) *Schema {
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct || t.Name() == "" {
@@ -299,7 +299,7 @@ func (b *Builder) structSchemaLocked(t reflect.Type) *Schema {
 }
 
 func (b *Builder) schemaForTypeLocked(t reflect.Type) *Schema {
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	switch t.Kind() {
