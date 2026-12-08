@@ -14,7 +14,7 @@ import (
 // Process environment variables take precedence over values read from dotenvFiles.
 func LoadEnv(dst any, dotenvFiles ...string) error {
 	rv := reflect.ValueOf(dst)
-	if rv.Kind() != reflect.Ptr || rv.IsNil() || rv.Elem().Kind() != reflect.Struct {
+	if rv.Kind() != reflect.Pointer || rv.IsNil() || rv.Elem().Kind() != reflect.Struct {
 		return fmt.Errorf("config: LoadEnv expects a non-nil pointer to struct")
 	}
 

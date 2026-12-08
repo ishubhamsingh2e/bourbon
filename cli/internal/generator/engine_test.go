@@ -39,7 +39,7 @@ func New{{.Name | pascal}}(id string) *{{.Name | pascal}} {
 
 	// Test WriteFile
 	tempDir, _ := os.MkdirTemp("", "bourbon_gen_*")
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	target := filepath.Join(tempDir, "user", "account.go")
 	err = eng.WriteFile(target, formatted, false)

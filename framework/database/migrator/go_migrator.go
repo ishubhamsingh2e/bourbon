@@ -128,7 +128,7 @@ func (g *GoRunner) appliedRecords(ctx context.Context) (map[int64]MigrationStatu
 	if err != nil || rows == nil {
 		return applied, batches, nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var ver int64
@@ -385,28 +385,28 @@ func RunGoCLI(ctx context.Context, db database.DB, d dialect.Dialect, out io.Wri
 		if err := runner.Migrate(ctx); err != nil {
 			return fmt.Errorf("migration failed: %w", err)
 		}
-		fmt.Fprintln(out, "Migrations applied successfully.")
+		_, _ = fmt.Fprintln(out, "Migrations applied successfully.")
 	case "rollback", "down":
 		if err := runner.Rollback(ctx); err != nil {
 			return fmt.Errorf("rollback failed: %w", err)
 		}
-		fmt.Fprintln(out, "Rollback completed successfully.")
+		_, _ = fmt.Fprintln(out, "Rollback completed successfully.")
 	case "reset":
 		if err := runner.Reset(ctx); err != nil {
 			return fmt.Errorf("reset failed: %w", err)
 		}
-		fmt.Fprintln(out, "All migrations rolled back successfully.")
+		_, _ = fmt.Fprintln(out, "All migrations rolled back successfully.")
 	case "status":
 		statuses, err := runner.Status(ctx)
 		if err != nil {
 			return fmt.Errorf("status check failed: %w", err)
 		}
 		if len(statuses) == 0 {
-			fmt.Fprintln(out, "No registered Go migrations found.")
+			_, _ = fmt.Fprintln(out, "No registered Go migrations found.")
 			return nil
 		}
 		w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
-		fmt.Fprintln(w, "STATUS\tMIGRATION\tAPPLIED AT")
+		_, _ = fmt.Fprintln(w, "STATUS\tMIGRATION\tAPPLIED AT")
 		for _, s := range statuses {
 			statusStr := "Pending"
 			appliedAtStr := "-"
@@ -416,7 +416,7 @@ func RunGoCLI(ctx context.Context, db database.DB, d dialect.Dialect, out io.Wri
 					appliedAtStr = s.AppliedAt.Format("2006-01-02 15:04:05")
 				}
 			}
-			fmt.Fprintf(w, "%s\t%d_%s\t%s\n", statusStr, s.Version, s.Name, appliedAtStr)
+			_, _ = fmt.Fprintf(w, "%s\t%d_%s\t%s\n", statusStr, s.Version, s.Name, appliedAtStr)
 		}
 		_ = w.Flush()
 	case "dryrun", "plan":
@@ -427,19 +427,19 @@ func RunGoCLI(ctx context.Context, db database.DB, d dialect.Dialect, out io.Wri
 		destructiveCount := 0
 		for _, p := range plans {
 			if len(p.Destructive) == 0 && !p.MissingDown {
-				fmt.Fprintf(out, "OK   %s\n", p.Name)
+				_, _ = fmt.Fprintf(out, "OK   %s\n", p.Name)
 				continue
 			}
 			if p.MissingDown {
-				fmt.Fprintf(out, "WARN %s [MISSING DOWN] forward-only migration (no Down handler)\n", p.Name)
+				_, _ = fmt.Fprintf(out, "WARN %s [MISSING DOWN] forward-only migration (no Down handler)\n", p.Name)
 			}
 			for _, f := range p.Destructive {
 				destructiveCount++
-				fmt.Fprintf(out, "WARN %s:%d [DESTRUCTIVE] %s (%s)\n", f.File, f.Line, f.Reason, f.SQL)
+				_, _ = fmt.Fprintf(out, "WARN %s:%d [DESTRUCTIVE] %s (%s)\n", f.File, f.Line, f.Reason, f.SQL)
 			}
 		}
 		if destructiveCount > 0 {
-			fmt.Fprintf(out, "\nDetected %d destructive statement(s). Review before running db migrate.\n", destructiveCount)
+			_, _ = fmt.Fprintf(out, "\nDetected %d destructive statement(s). Review before running db migrate.\n", destructiveCount)
 		}
 	default:
 		return fmt.Errorf("unknown migration command: %s (supported: up, rollback, reset, status, dryrun)", action)

@@ -91,7 +91,7 @@ func SSEHandler(hub Hub, channel string, heartbeatInterval ...time.Duration) htt
 			return
 		}
 		defer unsub()
-		defer client.Close()
+		defer func() { _ = client.Close() }()
 
 		writeMsg := func(msg Message) {
 			dataBytes, err := json.Marshal(msg.Data)

@@ -45,9 +45,9 @@ func isInteractiveInput(cmd *cobra.Command, forceInteractive bool) bool {
 
 func promptLine(r *bufio.Reader, out io.Writer, label, defaultVal string) (string, error) {
 	if defaultVal != "" {
-		fmt.Fprintf(out, "%s [%s]: ", label, defaultVal)
+		_, _ = fmt.Fprintf(out, "%s [%s]: ", label, defaultVal)
 	} else {
-		fmt.Fprintf(out, "%s: ", label)
+		_, _ = fmt.Fprintf(out, "%s: ", label)
 	}
 
 	line, err := r.ReadString('\n')
@@ -68,7 +68,7 @@ func promptChoice(r *bufio.Reader, out io.Writer, label string, options []string
 	if defaultVal == "" && len(options) > 0 {
 		defaultVal = options[0]
 	}
-	fmt.Fprintf(out, "%s (%s) [%s]: ", label, strings.Join(options, "/"), defaultVal)
+	_, _ = fmt.Fprintf(out, "%s (%s) [%s]: ", label, strings.Join(options, "/"), defaultVal)
 
 	line, err := r.ReadString('\n')
 	trimmed := strings.TrimSpace(line)

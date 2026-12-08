@@ -16,8 +16,7 @@ func TestRunNewCommandWithDefaults(t *testing.T) {
 	defer os.RemoveAll(tempDir)
 
 	configDir := filepath.Join(tempDir, "bourbon_config")
-	os.Setenv("BOURBON_CONFIG_DIR", configDir)
-	defer os.Unsetenv("BOURBON_CONFIG_DIR")
+	t.Setenv("BOURBON_CONFIG_DIR", configDir)
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
@@ -83,8 +82,7 @@ func TestRunNewCommandLayeredStructure(t *testing.T) {
 	defer os.RemoveAll(tempDir)
 
 	configDir := filepath.Join(tempDir, "bourbon_config")
-	os.Setenv("BOURBON_CONFIG_DIR", configDir)
-	defer os.Unsetenv("BOURBON_CONFIG_DIR")
+	t.Setenv("BOURBON_CONFIG_DIR", configDir)
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)

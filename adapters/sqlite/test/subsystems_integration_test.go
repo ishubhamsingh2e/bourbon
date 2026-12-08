@@ -240,7 +240,7 @@ func TestORMQueryBuilderBatchRelationsAndPatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlite.Open failed: %v", err)
 	}
-	defer rawDB.Close()
+	defer func() { _ = rawDB.Close() }()
 
 	db := &countingDB{DB: rawDB}
 	ctx := database.WithDB(context.Background(), db)

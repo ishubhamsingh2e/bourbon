@@ -57,7 +57,7 @@ func TestOpenURLAndContextSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenURL failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	ctx := database.WithDB(context.Background(), db)
 	if database.DBFromContext(ctx) != db {
@@ -86,7 +86,7 @@ func TestOpenURLAndContextSession(t *testing.T) {
 
 func TestQueryAllAndQueryOne(t *testing.T) {
 	db := setupQueryTestDB(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -131,7 +131,7 @@ func TestQueryAllAndQueryOne(t *testing.T) {
 
 func TestRawQueryWithNamedParameters(t *testing.T) {
 	db := setupQueryTestDB(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 
 	now := time.Now().UTC().Truncate(time.Second)
@@ -172,7 +172,7 @@ func TestBlueprintLiveExecutionOnSQLite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlite.Open failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	ctx := database.WithDB(context.Background(), db)
 	if err := schema.Create(ctx, "posts", func(tbl *schema.Blueprint) {
@@ -205,7 +205,7 @@ func TestMigratorLifecycleAndInCodeHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to open in-memory sqlite db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	upSQL := "CREATE TABLE users (id VARCHAR(36) PRIMARY KEY, email VARCHAR(255) NOT NULL);"
 	downSQL := "DROP TABLE users;"
@@ -268,7 +268,7 @@ func TestInCodeMigrateHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to open in-memory sqlite db: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	_, err = migrator.Create(tempDir, "create_items_table",
 		"CREATE TABLE items (id VARCHAR(36) PRIMARY KEY, title VARCHAR(255) NOT NULL);",
@@ -304,7 +304,7 @@ func TestInCodeMigrateHelper(t *testing.T) {
 
 func TestNamedParamsPreservesPostgresCastsAndQuotes(t *testing.T) {
 	db := setupQueryTestDB(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 
 	_, err := database.Exec(ctx, db,
@@ -326,7 +326,7 @@ func TestNamedParamsPreservesPostgresCastsAndQuotes(t *testing.T) {
 
 func TestStreamAndQueryPage(t *testing.T) {
 	db := setupQueryTestDB(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
@@ -362,7 +362,7 @@ func TestStreamAndQueryPage(t *testing.T) {
 
 func TestContextTxSavepointsAndAfterCommit(t *testing.T) {
 	db := setupQueryTestDB(t)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 
 	committed := false
@@ -405,7 +405,7 @@ func TestSQLLogStoreAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open sqlite failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	store := migrator.NewSQLLogStore(db)
 	ctx := context.Background()
@@ -448,7 +448,7 @@ func TestGoRunnerMigrateDryRunRollbackAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlite.Open failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	firstMig := migrator.GoMigration{
 		Version: 202612050001,

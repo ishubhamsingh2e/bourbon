@@ -286,14 +286,15 @@ func (m *Migrator) ensureVersionTable(ctx context.Context) error {
 		is_applied BOOLEAN NOT NULL,
 		tstamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 	)`
-	if m.dialect == "postgres" {
+	switch m.dialect {
+	case "postgres":
 		ddl = `CREATE TABLE IF NOT EXISTS goose_db_version (
 			id BIGSERIAL PRIMARY KEY,
 			version_id BIGINT NOT NULL,
 			is_applied BOOLEAN NOT NULL,
 			tstamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 		)`
-	} else if m.dialect == "mysql" {
+	case "mysql":
 		ddl = `CREATE TABLE IF NOT EXISTS goose_db_version (
 			id BIGINT AUTO_INCREMENT PRIMARY KEY,
 			version_id BIGINT NOT NULL,

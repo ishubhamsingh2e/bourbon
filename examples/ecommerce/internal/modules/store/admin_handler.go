@@ -158,7 +158,7 @@ func (h *AdminHandler) saveUploadedImage(c *core.Context, productID string) (str
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	ext := strings.ToLower(filepath.Ext(filepath.Base(fh.Filename)))
 	if ext == "" {

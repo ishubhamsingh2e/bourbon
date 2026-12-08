@@ -295,7 +295,7 @@ func renderColumnDef(d dialect.Dialect, c *Column) string {
 		b.WriteString(formatDefault(c.defaultVal))
 	}
 	if c.refTable != "" && c.refCol != "" {
-		b.WriteString(fmt.Sprintf(" REFERENCES %s (%s)", d.QuoteIdentifier(c.refTable), d.QuoteIdentifier(c.refCol)))
+		fmt.Fprintf(&b, " REFERENCES %s (%s)", d.QuoteIdentifier(c.refTable), d.QuoteIdentifier(c.refCol))
 		if c.onDelete != "" {
 			b.WriteString(" ON DELETE ")
 			b.WriteString(strings.ToUpper(c.onDelete))

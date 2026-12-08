@@ -71,7 +71,7 @@ func (c *TestClient) Request(method, path string, body io.Reader, headers map[st
 		}
 		return nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {

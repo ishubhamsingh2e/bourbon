@@ -19,7 +19,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("seed: open database failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	ctx := database.WithDB(context.Background(), db)
 	runner := migrator.NewGoRunner(db, nil, migrations.All()...)

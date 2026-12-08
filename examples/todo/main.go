@@ -62,7 +62,7 @@ func main() {
 		log.Error("failed opening sqlite", "err", err)
 		os.Exit(1)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if cfg.SeedOnBoot {
 		ctx := database.WithDB(context.Background(), db)

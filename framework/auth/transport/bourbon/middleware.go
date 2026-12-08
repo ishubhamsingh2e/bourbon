@@ -229,9 +229,10 @@ func RequireAMR(methods ...string) core.MiddlewareFunc[core.HandlerFunc] {
 func defaultErrorHandler(c *core.Context, status int, err error) error {
 	errType := "https://bourbon.dev/errors/unauthenticated"
 	title := http.StatusText(status)
-	if status == http.StatusForbidden {
+	switch status {
+	case http.StatusForbidden:
 		errType = "https://bourbon.dev/errors/unauthorized"
-	} else if status == http.StatusTooManyRequests {
+	case http.StatusTooManyRequests:
 		errType = "https://bourbon.dev/errors/rate-limited"
 	}
 	p := &core.ProblemDetail{

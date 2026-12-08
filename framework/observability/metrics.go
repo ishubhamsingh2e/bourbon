@@ -126,16 +126,17 @@ func (m *MetricsCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	m.mu.RLock()
 	for _, e := range m.entries {
-		buf.WriteString(fmt.Sprintf(
+		fmt.Fprintf(
+			&buf,
 			`bourbon_http_requests_total{method="%s",path="%s",status="%d"} %d`+"\n",
 			escapePromLabel(e.method), escapePromLabel(e.path), e.status, atomic.LoadInt64(&e.count),
-		))
+		)
 	}
 	m.mu.RUnlock()
 
 	buf.WriteString("# HELP bourbon_http_requests_in_flight Current number of in-flight HTTP requests\n")
 	buf.WriteString("# TYPE bourbon_http_requests_in_flight gauge\n")
-	buf.WriteString(fmt.Sprintf("bourbon_http_requests_in_flight %d\n", atomic.LoadInt64(&m.inFlight)))
+	fmt.Fprintf(&buf, "bourbon_http_requests_in_flight %d\n", atomic.LoadInt64(&m.inFlight))
 
 	durationSec := float64(atomic.LoadInt64(&m.totalDuration)) / float64(time.Second)
 	totalCount := atomic.LoadInt64(&m.totalCount)

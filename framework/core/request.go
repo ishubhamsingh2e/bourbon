@@ -223,7 +223,7 @@ func (c *Context) SaveUploadedFile(fh *multipart.FileHeader, destPath string) er
 	if err != nil {
 		return err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 
 	if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
 		return err
@@ -232,7 +232,7 @@ func (c *Context) SaveUploadedFile(fh *multipart.FileHeader, destPath string) er
 	if err != nil {
 		return err
 	}
-	defer dst.Close()
+	defer func() { _ = dst.Close() }()
 
 	_, err = io.Copy(dst, src)
 	return err
@@ -521,7 +521,7 @@ func (c *Context) Validate(v any) error {
 
 func structTarget(dst any) (reflect.Value, error) {
 	val := reflect.ValueOf(dst)
-	if val.Kind() != reflect.Ptr || val.IsNil() {
+	if val.Kind() != reflect.Pointer || val.IsNil() {
 		return reflect.Value{}, ErrUnsupportedBindingTarget
 	}
 	elem := val.Elem()

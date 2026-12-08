@@ -13,7 +13,7 @@ func TestUniformGroupHelpAndCompletions(t *testing.T) {
 	tempDir := t.TempDir()
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	_ = os.WriteFile("go.mod", []byte("module compapp\n\ngo 1.26.0\n"), 0644)
 	_ = os.MkdirAll(filepath.Join("internal", "modules", "orders"), 0755)
@@ -55,7 +55,7 @@ func TestDBHierarchyLifecycle(t *testing.T) {
 	tempDir := t.TempDir()
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	_ = os.WriteFile("go.mod", []byte("module dbapp\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/ishubhamsingh2e/bourbon/framework v0.0.1\n\tgithub.com/ishubhamsingh2e/bourbon/adapters/sqlite v0.0.1\n)\n\nreplace github.com/ishubhamsingh2e/bourbon/framework => "+filepath.Join(bourbonRoot, "framework")+"\nreplace github.com/ishubhamsingh2e/bourbon/adapters/sqlite => "+filepath.Join(bourbonRoot, "adapters", "sqlite")+"\n"), 0644)
 	seedLocalGoSum(tempDir, filepath.Join(bourbonRoot, "framework", "go.sum"))
@@ -95,7 +95,7 @@ func TestInteractiveNewWizardGeneratesRunnableProject(t *testing.T) {
 	tempDir := t.TempDir()
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	configDir := filepath.Join(tempDir, "bourbon_cfg")
 	t.Setenv("BOURBON_CONFIG_DIR", configDir)

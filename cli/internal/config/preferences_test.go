@@ -11,11 +11,9 @@ func TestPreferencesSaveLoadReset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
-	oldEnv := os.Getenv("BOURBON_CONFIG_DIR")
-	os.Setenv("BOURBON_CONFIG_DIR", tempDir)
-	defer os.Setenv("BOURBON_CONFIG_DIR", oldEnv)
+	t.Setenv("BOURBON_CONFIG_DIR", tempDir)
 
 	// Test default when none exists
 	prefs, err := LoadPreferences()

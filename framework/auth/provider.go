@@ -134,7 +134,7 @@ func (m *AuthManager) Authenticate(ctx context.Context, cred Credential) (Princi
 
 	var (
 		principal Principal
-		authErr   error = ErrUnauthenticated
+		authErr   = ErrUnauthenticated
 	)
 	for _, p := range matching {
 		res, err := p.Verify(ctx, cred)

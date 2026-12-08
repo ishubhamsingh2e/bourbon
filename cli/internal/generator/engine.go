@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"text/template"
+	"unicode"
 )
 
 // Engine executes text templates and formats Go source code.
@@ -22,7 +23,7 @@ func New() *Engine {
 		funcMap: template.FuncMap{
 			"lower":  strings.ToLower,
 			"upper":  strings.ToUpper,
-			"title":  strings.Title,
+			"title":  toTitleWord,
 			"kebab":  toKebabCase,
 			"snake":  toSnakeCase,
 			"camel":  toCamelCase,
@@ -119,12 +120,19 @@ func toCamelCase(s string) string {
 	return strings.ToLower(pascal[:1]) + pascal[1:]
 }
 
+func toTitleWord(s string) string {
+	for i, r := range s {
+		return string(unicode.ToUpper(r)) + s[i+len(string(r)):]
+	}
+	return s
+}
+
 func toPascalCase(s string) string {
 	parts := strings.FieldsFunc(s, func(r rune) bool {
 		return r == '_' || r == '-' || r == ' '
 	})
 	for i := range parts {
-		parts[i] = strings.Title(parts[i])
+		parts[i] = toTitleWord(parts[i])
 	}
 	return strings.Join(parts, "")
 }

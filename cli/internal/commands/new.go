@@ -168,14 +168,14 @@ func newNewCmd() *cobra.Command {
 			}
 
 			var envBuf strings.Builder
-			envBuf.WriteString(fmt.Sprintf("APP_NAME=%s\nAPP_ENV=development\nPORT=8080\nHOST=0.0.0.0\n", projectName))
+			fmt.Fprintf(&envBuf, "APP_NAME=%s\nAPP_ENV=development\nPORT=8080\nHOST=0.0.0.0\n", projectName)
 
 			if selectedDB != "none" && selectedDB != "" {
-				envBuf.WriteString(fmt.Sprintf("\n# Database Configuration\nDB_DRIVER=%s\nDATABASE_URL=%s\n", selectedDB, defaultDBURL))
+				fmt.Fprintf(&envBuf, "\n# Database Configuration\nDB_DRIVER=%s\nDATABASE_URL=%s\n", selectedDB, defaultDBURL)
 			}
 
 			if selectedCache != "none" && selectedCache != "" {
-				envBuf.WriteString(fmt.Sprintf("\n# Cache Configuration\nCACHE_DRIVER=%s\n", selectedCache))
+				fmt.Fprintf(&envBuf, "\n# Cache Configuration\nCACHE_DRIVER=%s\n", selectedCache)
 			}
 
 			if selectedAuth != "none" && selectedAuth != "" {

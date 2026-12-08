@@ -140,7 +140,7 @@ func Static(fsys fs.FS, options ...StaticOptions) CoreMiddleware {
 			if err != nil {
 				return next(c)
 			}
-			defer file.Close()
+			defer func() { _ = file.Close() }()
 
 			stat, err := file.Stat()
 			if err != nil || stat.IsDir() {

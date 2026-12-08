@@ -101,7 +101,7 @@ func (c *Container) Transient(constructor any) {
 // Resolve populates the target pointer with an instance of the requested type.
 func (c *Container) Resolve(target any) error {
 	val := reflect.ValueOf(target)
-	if val.Kind() != reflect.Ptr || val.IsNil() {
+	if val.Kind() != reflect.Pointer || val.IsNil() {
 		return ErrTargetNotPointer
 	}
 

@@ -201,7 +201,7 @@ func (s *SQLLogStore) History(ctx context.Context) ([]MigrationLogEntry, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var entries []MigrationLogEntry
 	for rows.Next() {

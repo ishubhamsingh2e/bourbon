@@ -35,7 +35,7 @@ func TestSQLiteDILifecycle(t *testing.T) {
 	if err := c.Resolve(&db); err != nil {
 		t.Fatalf("failed resolving database.DB: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := db.Ping(context.Background()); err != nil {
 		t.Fatalf("failed pinging sqlite db: %v", err)
@@ -54,7 +54,7 @@ func TestSQLiteWALAndPoolConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open with WAL failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	var mode string
 	if err := db.QueryRow(context.Background(), "PRAGMA journal_mode;").Scan(&mode); err != nil {

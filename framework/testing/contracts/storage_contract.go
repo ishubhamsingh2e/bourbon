@@ -39,7 +39,7 @@ func VerifyStorageContract(t *testing.T, store storage.Storage) {
 		if err != nil {
 			t.Fatalf("Get failed: %v", err)
 		}
-		defer rc.Close()
+		defer func() { _ = rc.Close() }()
 
 		readBytes, err := io.ReadAll(rc)
 		if err != nil || string(readBytes) != string(testContent) {

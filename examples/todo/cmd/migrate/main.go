@@ -17,7 +17,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("migrate: open database failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := migrator.RunGoCLI(context.Background(), db, nil, os.Stdout, os.Args[1:]...); err != nil {
 		log.Fatalf("migrate: %v", err)

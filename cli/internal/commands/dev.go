@@ -167,7 +167,7 @@ func freeLoopbackPort() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -331,7 +331,7 @@ func (m *DevProcessManager) stopChild(mc *managedChild) {
 	case <-mc.exitCh:
 	case <-time.After(1 * time.Second):
 		_ = mc.cmd.Process.Kill()
-		<-mc.exitCh
+		_ = <-mc.exitCh
 	}
 }
 
@@ -396,7 +396,7 @@ func newDevCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			defer os.RemoveAll(tmpDir)
+			defer func() { _ = os.RemoveAll(tmpDir) }()
 
 			var proxy *devProxy
 			var proxySrv *http.Server
@@ -438,7 +438,7 @@ func newDevCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("failed creating file watcher: %w", err)
 			}
-			defer watcher.Close()
+			defer func() { _ = watcher.Close() }()
 
 			err = filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, walkErr error) error {
 				if walkErr != nil {

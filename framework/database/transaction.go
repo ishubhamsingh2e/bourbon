@@ -100,17 +100,17 @@ func WithTx(ctx context.Context, db DB, fn TxFunc, opts ...*sql.TxOptions) (err 
 	defer func() {
 		if p := recover(); p != nil {
 			_ = tx.Rollback()
-			runHooks(ctx, state.afterRollback)
+			_ = runHooks(ctx, state.afterRollback)
 			panic(p)
 		}
 		if err != nil {
 			_ = tx.Rollback()
-			runHooks(ctx, state.afterRollback)
+			_ = runHooks(ctx, state.afterRollback)
 			return
 		}
 		if commitErr := tx.Commit(); commitErr != nil {
 			err = fmt.Errorf("database: failed to commit transaction: %w", commitErr)
-			runHooks(ctx, state.afterRollback)
+			_ = runHooks(ctx, state.afterRollback)
 			return
 		}
 		err = runHooks(ctx, state.afterCommit)

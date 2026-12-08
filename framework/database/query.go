@@ -194,7 +194,7 @@ func Stream[T any](ctx context.Context, q Queryer, query string, fn func(T) erro
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	scanner := sqlscan.NewRowScanner(rows)
 	for rows.Next() {

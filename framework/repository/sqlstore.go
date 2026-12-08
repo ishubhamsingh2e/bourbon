@@ -118,14 +118,6 @@ func (s *SQLStore[T, ID]) Query() *Builder[T] {
 	}
 }
 
-func (s *SQLStore[T, ID]) quotedSelectColumns() string {
-	q := make([]string, len(s.columns))
-	for i, c := range s.columns {
-		q[i] = s.dialect.QuoteIdentifier(c)
-	}
-	return strings.Join(q, ", ")
-}
-
 func (s *SQLStore[T, ID]) FindByID(ctx context.Context, id ID) (*T, error) {
 	return s.Query().WhereEq(s.meta.PrimaryCol, id).First(ctx)
 }
