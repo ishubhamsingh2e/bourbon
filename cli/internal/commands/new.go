@@ -179,7 +179,7 @@ func newNewCmd() *cobra.Command {
 			}
 
 			if selectedAuth != "none" && selectedAuth != "" {
-				envBuf.WriteString(fmt.Sprintf("\n# Security & Authentication\nAUTH_STRATEGY=%s\n", selectedAuth))
+				fmt.Fprintf(&envBuf, "\n# Security & Authentication\nAUTH_STRATEGY=%s\n", selectedAuth)
 				switch selectedAuth {
 				case "jwt":
 					envBuf.WriteString("JWT_SECRET=bourbon-super-secret-development-key-change-in-prod\n")
@@ -219,14 +219,14 @@ func newNewCmd() *cobra.Command {
 
 			var structFields strings.Builder
 
-			structFields.WriteString(fmt.Sprintf("	AppName     string `env:\"APP_NAME,default=%s\"`\n", projectName))
+			fmt.Fprintf(&structFields, "	AppName     string `env:\"APP_NAME,default=%s\"`\n", projectName)
 			structFields.WriteString("	Environment string `env:\"APP_ENV,default=development\"`\n")
 			structFields.WriteString("	Port        int    `env:\"PORT,default=8080\"`\n")
 			structFields.WriteString("	Host        string `env:\"HOST,default=0.0.0.0\"`\n")
 			structFields.WriteString("	StorageDir  string `env:\"STORAGE_DIR,default=storage/uploads\"`\n")
 
 			if selectedDB != "none" && selectedDB != "" {
-				structFields.WriteString(fmt.Sprintf("	DatabaseURL string `env:\"DATABASE_URL,default=%s\"`\n", defaultDBURL))
+				fmt.Fprintf(&structFields, "	DatabaseURL string `env:\"DATABASE_URL,default=%s\"`\n", defaultDBURL)
 			}
 
 			dbImport := ""

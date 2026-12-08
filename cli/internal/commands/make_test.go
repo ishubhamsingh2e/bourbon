@@ -12,11 +12,11 @@ func TestMakeOutsideProjectFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	var stdout, stderr bytes.Buffer
 	runner := NewRunner(&stdout, &stderr)
@@ -32,11 +32,11 @@ func TestMakeAppGeneratorFeature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	manifest := `version: "1"
 project:
@@ -80,11 +80,11 @@ func TestMakeGeneratorsFeatureLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	manifest := `version: "1"
 project:
@@ -160,11 +160,11 @@ func TestMakeGeneratorsLayeredLayout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() { _ = os.RemoveAll(tempDir) }()
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(tempDir)
-	defer os.Chdir(oldWd)
+	defer func() { _ = os.Chdir(oldWd) }()
 
 	manifest := `version: "1"
 project:

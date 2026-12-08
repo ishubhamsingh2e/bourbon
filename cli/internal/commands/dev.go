@@ -171,7 +171,7 @@ func freeLoopbackPort() (int, error) {
 	return ln.Addr().(*net.TCPAddr).Port, nil
 }
 
-func waitTCPReady(ctx context.Context, addr string, exitCh <-chan error) error {
+func waitTCPReady(ctx context.Context, addr string, exitCh <-chan struct{}) error {
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -179,10 +179,7 @@ func waitTCPReady(ctx context.Context, addr string, exitCh <-chan error) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case err := <-exitCh:
-			if err != nil {
-				return fmt.Errorf("process exited before becoming ready: %w", err)
-			}
+		case <-exitCh:
 			return errors.New("process exited before becoming ready")
 		case <-ticker.C:
 			conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
@@ -196,7 +193,7 @@ func waitTCPReady(ctx context.Context, addr string, exitCh <-chan error) error {
 
 type managedChild struct {
 	cmd    *exec.Cmd
-	exitCh chan error
+	exitCh chan struct{}
 }
 
 // DevProcessManager oversees incremental builds and zero-downtime blue-green swaps.
@@ -263,8 +260,11 @@ func (m *DevProcessManager) restartDirect(binPath string) error {
 		fmt.Printf("[bourbon] Failed starting server: %v\n", err)
 		return err
 	}
-	exitCh := make(chan error, 1)
-	go func() { exitCh <- child.Wait() }()
+	exitCh := make(chan struct{})
+	go func() {
+		_ = child.Wait()
+		close(exitCh)
+	}()
 	m.child = &managedChild{cmd: child, exitCh: exitCh}
 	fmt.Println("[bourbon] Server started (watching for changes)")
 	return nil
@@ -296,8 +296,11 @@ func (m *DevProcessManager) swapBehindProxy(binPath string) error {
 		return err
 	}
 
-	exitCh := make(chan error, 1)
-	go func() { exitCh <- child.Wait() }()
+	exitCh := make(chan struct{})
+	go func() {
+		_ = child.Wait()
+		close(exitCh)
+	}()
 
 	readyCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -331,7 +334,7 @@ func (m *DevProcessManager) stopChild(mc *managedChild) {
 	case <-mc.exitCh:
 	case <-time.After(1 * time.Second):
 		_ = mc.cmd.Process.Kill()
-		_ = <-mc.exitCh
+		<-mc.exitCh
 	}
 }
 

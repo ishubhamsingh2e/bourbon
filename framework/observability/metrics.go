@@ -143,11 +143,11 @@ func (m *MetricsCollector) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	buf.WriteString("# HELP bourbon_http_request_duration_seconds HTTP request latency in seconds\n")
 	buf.WriteString("# TYPE bourbon_http_request_duration_seconds histogram\n")
 	for i, bound := range defaultHistogramBuckets {
-		buf.WriteString(fmt.Sprintf(`bourbon_http_request_duration_seconds_bucket{le="%g"} %d`+"\n", bound, atomic.LoadInt64(&m.bucketCounts[i])))
+		fmt.Fprintf(&buf, `bourbon_http_request_duration_seconds_bucket{le="%g"} %d`+"\n", bound, atomic.LoadInt64(&m.bucketCounts[i]))
 	}
-	buf.WriteString(fmt.Sprintf(`bourbon_http_request_duration_seconds_bucket{le="+Inf"} %d`+"\n", totalCount))
-	buf.WriteString(fmt.Sprintf("bourbon_http_request_duration_seconds_sum %f\n", durationSec))
-	buf.WriteString(fmt.Sprintf("bourbon_http_request_duration_seconds_count %d\n", totalCount))
+	fmt.Fprintf(&buf, `bourbon_http_request_duration_seconds_bucket{le="+Inf"} %d`+"\n", totalCount)
+	fmt.Fprintf(&buf, "bourbon_http_request_duration_seconds_sum %f\n", durationSec)
+	fmt.Fprintf(&buf, "bourbon_http_request_duration_seconds_count %d\n", totalCount)
 
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.WriteHeader(http.StatusOK)

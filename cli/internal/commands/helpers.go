@@ -94,7 +94,7 @@ func promptConfirm(r *bufio.Reader, out io.Writer, label string, defaultYes bool
 	if defaultYes {
 		defHint = "Y/n"
 	}
-	fmt.Fprintf(out, "%s [%s]: ", label, defHint)
+	_, _ = fmt.Fprintf(out, "%s [%s]: ", label, defHint)
 	line, _ := r.ReadString('\n')
 	ans := strings.ToLower(strings.TrimSpace(line))
 	if ans == "" {

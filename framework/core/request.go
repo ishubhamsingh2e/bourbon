@@ -645,7 +645,7 @@ func setFieldValues(field reflect.Value, vals []string) error {
 	if len(vals) == 0 {
 		return nil
 	}
-	if field.Kind() == reflect.Ptr {
+	if field.Kind() == reflect.Pointer {
 		ptr := reflect.New(field.Type().Elem())
 		if err := setFieldValues(ptr.Elem(), vals); err != nil {
 			return err

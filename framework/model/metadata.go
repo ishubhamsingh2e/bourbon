@@ -49,7 +49,7 @@ func Inspect(v any) *ModelMeta {
 	}
 
 	typ := reflect.TypeOf(v)
-	if typ.Kind() == reflect.Ptr {
+	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
 	if typ.Kind() != reflect.Struct {
@@ -127,7 +127,7 @@ func inspectStructFields(typ reflect.Type, meta *ModelMeta) {
 
 		colName := toSnakeCase(field.Name)
 		isPrimary := false
-		isNullable := field.Type.Kind() == reflect.Ptr
+		isNullable := field.Type.Kind() == reflect.Pointer
 		hasDefault := false
 		isSoftDelete := false
 

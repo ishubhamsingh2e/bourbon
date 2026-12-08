@@ -102,7 +102,7 @@ func TestWithDBMiddleware(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlite.Open failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	app := router.NewApp()
 	app.Use(router.WithDB(db))
@@ -141,7 +141,7 @@ func TestSQLStoreCRUDTxOverrideAndRawEscapeHatch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sqlite.Open failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	ctx := context.Background()
 	if _, err := db.Exec(ctx, `CREATE TABLE items (id TEXT PRIMARY KEY, title TEXT NOT NULL)`); err != nil {

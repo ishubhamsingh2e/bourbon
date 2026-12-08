@@ -313,7 +313,7 @@ func (m *Migrator) readApplied(ctx context.Context) (map[int64]time.Time, []int6
 	if err != nil {
 		return applied, order, nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var ver int64

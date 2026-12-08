@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -108,11 +110,19 @@ func TestChatRoomCreationPasswordJoinAndRealtimeSSE(t *testing.T) {
 		t.Fatalf("expected SSE message payload in stream, got:\n%s", sseBuf.String())
 	}
 
+	frontendDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(frontendDir, "index.html"), []byte(`<!doctype html><html><body><div id="root"></div><script src="/main.js"></script></body></html>`), 0644); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(frontendDir, "main.js"), []byte(`console.log("chat");`), 0644); err != nil {
+		t.Fatalf("write main.js: %v", err)
+	}
+
 	staticApp := buildApp(&config.Settings{
 		Host:        "127.0.0.1",
 		Port:        0,
 		ChatSecret:  "test-chat-secret-123",
-		FrontendDir: "frontend/dist",
+		FrontendDir: frontendDir,
 	}, hub, slog.Default())
 
 	idxRes := execChatReq(staticApp, http.MethodGet, "/", nil, nil)
