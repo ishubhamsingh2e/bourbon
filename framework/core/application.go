@@ -187,8 +187,10 @@ func New(opts ...Option) *App {
 func (a *App) DispatchHandler(h HandlerFunc, t Transport) {
 	c := a.ctxPool.Get().(*Context)
 	c.reset(t, a.maxBodyBytes)
+	c.mu.Lock()
 	c.app = a
-	c.Ctx = WithApp(c.Context(), a)
+	c.mu.Unlock()
+	c.WithContext(WithApp(c.Context(), a))
 	defer func() {
 		c.reset(nil, 0)
 		a.ctxPool.Put(c)

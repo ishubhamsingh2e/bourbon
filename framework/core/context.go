@@ -42,13 +42,13 @@ func (c *Context) CloneWithTransport(t Transport, ctx stdctx.Context) *Context {
 		child.Ctx = ctx
 		return child
 	}
+	c.mu.RLock()
 	child := &Context{
 		transport:    t,
 		Ctx:          ctx,
 		app:          c.app,
 		maxBodyBytes: c.maxBodyBytes,
 	}
-	c.mu.RLock()
 	if len(c.params) > 0 {
 		child.params = make(map[string]string, len(c.params))
 		for k, v := range c.params {
@@ -70,10 +70,11 @@ func (c *Context) RoutePattern() string {
 	if c == nil {
 		return ""
 	}
-	return RoutePatternFromTransport(c.transport)
+	return RoutePatternFromTransport(c.Transport())
 }
 
 func (c *Context) reset(t Transport, maxBodyBytes int64) {
+	c.mu.Lock()
 	c.transport = t
 	c.Ctx = nil
 	if t == nil {
@@ -89,6 +90,7 @@ func (c *Context) reset(t Transport, maxBodyBytes int64) {
 	if len(c.sharedView) > 0 {
 		clear(c.sharedView)
 	}
+	c.mu.Unlock()
 }
 
 // ShareView attaches a request-scoped key-value pair merged into template data on Context.View and Context.ViewLayout.
@@ -106,15 +108,22 @@ func (c *Context) ShareView(key string, val any) {
 
 // Transport returns the underlying HTTP Transport (inbuilt net/http by default, or an HTTP adapter).
 func (c *Context) Transport() Transport {
-	return c.transport
+	c.mu.RLock()
+	t := c.transport
+	c.mu.RUnlock()
+	return t
 }
 
 // Context returns the request-scoped context.Context.
 func (c *Context) Context() stdctx.Context {
-	if c.Ctx != nil {
-		return c.Ctx
+	c.mu.RLock()
+	ctx := c.Ctx
+	t := c.transport
+	c.mu.RUnlock()
+	if ctx != nil {
+		return ctx
 	}
-	if st, ok := c.transport.(*StdTransport); ok && st.r != nil {
+	if st, ok := t.(*StdTransport); ok && st.r != nil {
 		return st.r.Context()
 	}
 	return stdctx.Background()
@@ -122,7 +131,9 @@ func (c *Context) Context() stdctx.Context {
 
 // WithContext updates the request-scoped context.Context on Context.
 func (c *Context) WithContext(ctx stdctx.Context) {
+	c.mu.Lock()
 	c.Ctx = ctx
+	c.mu.Unlock()
 }
 
 // Deadline implements context.Context.
@@ -142,8 +153,13 @@ func (c *Context) Err() error {
 
 // Value implements context.Context.
 func (c *Context) Value(key any) any {
-	if _, ok := key.(appCtxKey); ok && c.app != nil {
-		return c.app
+	if _, ok := key.(appCtxKey); ok {
+		c.mu.RLock()
+		app := c.app
+		c.mu.RUnlock()
+		if app != nil {
+			return app
+		}
 	}
 	return c.Context().Value(key)
 }
