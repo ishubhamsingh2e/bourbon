@@ -17,7 +17,7 @@ import (
 	"chat/internal/chat"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
-	"github.com/ishubhamsingh2e/bourbon/framework/realtime/inprocess"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/realtime/inprocess"
 )
 
 func execChatReq(app *core.App, method, target string, body []byte, headers map[string]string) *httptest.ResponseRecorder {

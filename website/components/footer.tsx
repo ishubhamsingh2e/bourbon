@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { RiComputerLine, RiMoonLine, RiSunLine } from '@remixicon/react';
 import { useTheme } from 'fumadocs-ui/provider/base';
 import { useEffect, useState } from 'react';
 import { BourbonLogo } from '@/components/bourbon-logo';
@@ -66,7 +66,7 @@ export function Footer() {
 
   return (
     <footer className="border-t border-border bg-background/95">
-      <div className="mx-auto max-w-[1400px] px-4 py-12 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-350 px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           <div className="md:col-span-4 flex flex-col gap-3">
             <Link href="/" className="w-fit no-underline">
@@ -130,9 +130,9 @@ export function Footer() {
             className="inline-flex items-center rounded-full border border-border bg-muted/50 p-0.5"
           >
             {[
-              { id: 'system', label: 'System theme', Icon: Monitor },
-              { id: 'light', label: 'Light theme', Icon: Sun },
-              { id: 'dark', label: 'Dark theme', Icon: Moon },
+              { id: 'system', label: 'System theme', Icon: RiComputerLine },
+              { id: 'light', label: 'Light theme', Icon: RiSunLine },
+              { id: 'dark', label: 'Dark theme', Icon: RiMoonLine },
             ].map(({ id, label, Icon }) => {
               const active = currentTheme === id;
               return (
@@ -142,11 +142,10 @@ export function Footer() {
                   aria-label={label}
                   aria-pressed={active}
                   onClick={() => setTheme(id)}
-                  className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    active
+                  className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${active
                       ? 'bg-background text-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                    }`}
                 >
                   <Icon className="size-3.5" aria-hidden="true" />
                 </button>

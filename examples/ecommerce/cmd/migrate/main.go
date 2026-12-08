@@ -6,21 +6,21 @@ import (
 	"os"
 
 	"ecommerce/config"
-	"ecommerce/db/migrations"
+	_ "ecommerce/db/migrations"
 
+	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
 	"github.com/ishubhamsingh2e/bourbon/framework/database/migrator"
 )
 
 func main() {
 	cfg := config.Load()
-	db, err := cfg.DBDriver().Open()
+	db, err := sqlite.Open(sqlite.Config{DSN: cfg.DBDSN})
 	if err != nil {
-		log.Fatalf("migrate: open database failed: %v", err)
+		log.Fatalf("migrate: open sqlite failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := migrator.RunGoCLI(context.Background(), db, nil, os.Stdout, os.Args[1:]...); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
-	_ = migrations.All
 }

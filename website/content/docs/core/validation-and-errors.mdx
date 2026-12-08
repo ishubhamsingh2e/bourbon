@@ -94,3 +94,11 @@ Rendered `422` validation payload:
   ]
 }
 ```
+
+### Typed Validation & Schema Export
+
+- **`validation.For[T]`**: Bind rules with compile-time checked struct field pointers (`b.Field(&m.Email, validation.Required(), validation.Email())`) without `json.Marshal` overhead.
+- **`validation.ExportFieldSchemas(target)`**: Export `[]validation.FieldSchema` (`Name`, `Type`, `Required`, `Format`, `MinLen`, `MaxLen`, `Min`, `Max`, `OneOf`) for OpenAPI or client form generation.
+- **`core.WithStructValidator(validation.ValidateStruct)`**: Enables automatic `validate:"..."` tag checks inside `c.Bind` and `core.Typed`.
+- **`StatusCode() int` errors**: Any returned error implementing `StatusCode() int` (such as `*task.TimeoutError` → `504`) is mapped automatically by `DefaultErrorHandler`.
+

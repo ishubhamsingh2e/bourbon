@@ -4,7 +4,7 @@ description: Connect SQLite, PostgreSQL, or MySQL through database.DB, execute n
 icon: Database
 ---
 
-`framework/database` defines a clean driver-agnostic `database.DB` port with zero driver imports inside `framework/`. Concrete connection pools live inside separate adapter modules (`adapters/sqlite`, `adapters/postgres`, `adapters/mysql`) built around `sqladapter.DB`.
+`framework/database` defines a clean driver-agnostic `database.DB` port with zero driver imports inside `framework/`. Concrete connection pools live inside separate adapter modules (`adapters/sqlite`, `adapters/postgres`, `adapters/mysql`).
 
 ## Opening an Adapter Connection
 
@@ -67,8 +67,6 @@ err := database.WithTx(ctx, db, func(txCtx context.Context) error {
 })
 ```
 
-For deadlock-prone workloads, `database.WithRetryTx(ctx, db, 3, fn)` automatically retries serialization failures cleanly.
-
 ## Generic Query Builder & `SQLStore`
 
 Using compile-time Go generics, `framework/repository` provides a fluent query builder that generates parameterized SQL per dialect:
@@ -89,4 +87,12 @@ users, totalErr := repository.Query[User](db).
 	Get(ctx)
 ```
 
-Or use `repository.NewSQLStore[User, int64](db, &dialect.PostgresDialect{})` for a complete repository supporting `FindByID`, `FindAll`, `Page`, `Create`, `Patch`, `Delete`, and `WithTx`.
+Or use `repository.NewSQLStore[User, int64](db, &dialect.PostgresDialect{})` for a complete repository supporting `FindByID`, `FindAll`, `Page`, `Create`, `CreateMany`, `Upsert`, `Patch`, `Delete`, and `WithTx`.
+
+## Query Builder, Soft Deletes & Eager Loading
+
+- **SQL Clauses**: `Select`, `Distinct`, `OrWhere`, `WhereGroup`, `Join`, `LeftJoin`, `GroupBy`, `Having`, `WithCount`.
+- **Nested Eager Loading**: `With("Posts.Comments")` loads multi-level relations in batched queries without N+1 round-trips.
+- **Soft Deletes**: Models with a `deleted_at` (`*time.Time`) or `db:",soft_delete"` column automatically filter out deleted rows, soft-delete on `.Delete(ctx)`, and expose `.WithTrashed()`, `.OnlyTrashed()`, `.Restore(ctx)`, and `.ForceDelete(ctx)`.
+- **DB Defaults & Batching**: Tag auto-generated columns with `db:",default"` to omit zero values on `Create`, or use `store.CreateMany` and `store.Upsert`.
+- **Transaction Rollback Hooks**: Register post-rollback callbacks via `database.AfterRollback(ctx, fn)` alongside `database.AfterCommit(ctx, fn)`.

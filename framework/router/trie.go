@@ -36,6 +36,7 @@ type trieNode[H any] struct {
 	routes      map[string]*routeEntry[H]
 	children    []*trieNode[H]
 	mountServer http.Handler
+	mountEntry  *routeEntry[H]
 }
 
 var namedParamPatterns = map[string]string{
@@ -175,6 +176,11 @@ func (t *Tree[H]) Insert(method, pattern string, h H) {
 
 // InsertMount mounts an http.Handler onto a prefix in the Radix Trie.
 func (t *Tree[H]) InsertMount(pattern string, handler http.Handler) {
+	t.InsertMountEntry(pattern, handler, nil)
+}
+
+// InsertMountEntry mounts an http.Handler and optional typed routeEntry onto a prefix in the Radix Trie.
+func (t *Tree[H]) InsertMountEntry(pattern string, handler http.Handler, entry *routeEntry[H]) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -206,12 +212,16 @@ func (t *Tree[H]) InsertMount(pattern string, handler http.Handler) {
 		r2.URL.Path = p
 		handler.ServeHTTP(w, r2)
 	})
+	curr.mountEntry = entry
 }
 
 type matchResult[H any] struct {
 	entry       *routeEntry[H]
 	hasRoute    bool
 	mountServer http.Handler
+	mountEntry  *routeEntry[H]
+	mountPrefix string
+	allowed     []string
 }
 
 // Search queries the Radix Trie without allocating maps, writing extracted URL parameters into params.
@@ -241,23 +251,18 @@ func (t *Tree[H]) walkNodeEntries(n *trieNode[H], fn func(*routeEntry[H])) {
 }
 
 func (t *Tree[H]) searchNode(curr *trieNode[H], path string, pos int, method string, params *RouteParams) matchResult[H] {
-	if curr.mountServer != nil {
-		return matchResult[H]{
-			mountServer: curr.mountServer,
-			hasRoute:    true,
-		}
-	}
-
 	seg, next, ok := nextSegment(path, pos)
 	if !ok {
-		if len(curr.routes) > 0 {
-			if entry, exists := curr.routes[method]; exists {
-				return matchResult[H]{
-					entry:    entry,
-					hasRoute: true,
-				}
+		if res := lookupNodeRoute(curr.routes, method); res.hasRoute {
+			return res
+		}
+		if curr.mountServer != nil || curr.mountEntry != nil {
+			return matchResult[H]{
+				mountServer: curr.mountServer,
+				mountEntry:  curr.mountEntry,
+				mountPrefix: curr.segment,
+				hasRoute:    true,
 			}
-			return matchResult[H]{hasRoute: true}
 		}
 		return matchResult[H]{hasRoute: false}
 	}
@@ -299,23 +304,52 @@ func (t *Tree[H]) searchNode(curr *trieNode[H], path string, pos int, method str
 			}
 			remaining := strings.TrimRight(path[segStart:], "/")
 			params.Add(child.paramName, remaining)
-			if child.mountServer != nil {
+			if child.mountServer != nil || child.mountEntry != nil {
 				return matchResult[H]{
 					mountServer: child.mountServer,
+					mountEntry:  child.mountEntry,
+					mountPrefix: child.segment,
 					hasRoute:    true,
 				}
 			}
 			if len(child.routes) > 0 {
-				if entry, exists := child.routes[method]; exists {
-					return matchResult[H]{
-						entry:    entry,
-						hasRoute: true,
-					}
-				}
-				return matchResult[H]{hasRoute: true}
+				return lookupNodeRoute(child.routes, method)
 			}
 		}
 	}
 
+	if curr.mountServer != nil || curr.mountEntry != nil {
+		return matchResult[H]{
+			mountServer: curr.mountServer,
+			mountEntry:  curr.mountEntry,
+			mountPrefix: curr.segment,
+			hasRoute:    true,
+		}
+	}
+
 	return matchResult[H]{hasRoute: false}
+}
+
+func lookupNodeRoute[H any](routes map[string]*routeEntry[H], method string) matchResult[H] {
+	if len(routes) == 0 {
+		return matchResult[H]{hasRoute: false}
+	}
+	if entry, exists := routes[method]; exists {
+		return matchResult[H]{entry: entry, hasRoute: true}
+	}
+	if method == http.MethodHead {
+		if entry, exists := routes[http.MethodGet]; exists {
+			return matchResult[H]{entry: entry, hasRoute: true}
+		}
+	}
+	if entry, exists := routes["*"]; exists {
+		return matchResult[H]{entry: entry, hasRoute: true}
+	}
+	allowed := make([]string, 0, len(routes))
+	for m := range routes {
+		if m != "*" {
+			allowed = append(allowed, m)
+		}
+	}
+	return matchResult[H]{hasRoute: true, allowed: allowed}
 }

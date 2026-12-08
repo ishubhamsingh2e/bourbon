@@ -11,17 +11,15 @@ import (
 func newProjectCmd() *cobra.Command {
 	projCmd := &cobra.Command{
 		Use:   "project",
-		Short: "Create, initialize, and inspect Bourbon projects",
-		Long:  "Manage project creation, manifest initialization in existing Go repositories, and layout resolution inspection.",
+		Short: "Create and inspect Bourbon projects",
+		Long:  "Manage project creation and layout resolution inspection.",
 	}
 	configureGroup(projCmd, "workflows", `  bourbon project new
   bourbon project new shop-api --structure=hexagonal --db=sqlite
-  bourbon project init
   bourbon project info`)
 
 	projCmd.AddCommand(
 		newNewCmd(),
-		newInitCmd(),
 		newProjectInfoCmd(),
 	)
 

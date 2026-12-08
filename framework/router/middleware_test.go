@@ -2,10 +2,14 @@ package router_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -13,8 +17,37 @@ import (
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
 	"github.com/ishubhamsingh2e/bourbon/framework/session"
-	"github.com/ishubhamsingh2e/bourbon/framework/session/memstore"
 )
+
+type stubSessionStore struct {
+	mu   sync.RWMutex
+	data map[string]*session.Session
+}
+
+func newStubSessionStore() *stubSessionStore {
+	return &stubSessionStore{data: make(map[string]*session.Session)}
+}
+func (s *stubSessionStore) Load(_ context.Context, id string) (*session.Session, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sess, ok := s.data[id]
+	if !ok {
+		return nil, errors.New("session not found")
+	}
+	return sess, nil
+}
+func (s *stubSessionStore) Save(_ context.Context, sess *session.Session, _ time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data[sess.ID()] = sess
+	return nil
+}
+func (s *stubSessionStore) Destroy(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.data, id)
+	return nil
+}
 
 func execApp(app *core.App, method, target string, body []byte, headers map[string]string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, bytes.NewReader(body))
@@ -43,10 +76,10 @@ func TestUnifiedRouterMiddlewaresAndDefaultsOverride(t *testing.T) {
 		},
 	})...)
 
-	app.Router().Get("/ok", func(c *core.Context) error {
+	app.Router().Handle("/ok", func(c *core.Context) error {
 		return c.Text(http.StatusOK, "ok")
 	})
-	app.Router().Get("/panic", func(c *core.Context) error {
+	app.Router().Handle("/panic", func(c *core.Context) error {
 		panic("boom")
 	})
 
@@ -67,10 +100,10 @@ func TestUnifiedRouterMiddlewaresAndDefaultsOverride(t *testing.T) {
 func TestCSRFMiddleware(t *testing.T) {
 	app := router.NewApp()
 	app.Use(router.CSRF())
-	app.Router().Get("/form", func(c *core.Context) error {
+	app.Router().Handle("/form", func(c *core.Context) error {
 		return c.Text(http.StatusOK, "form")
 	})
-	app.Router().Post("/submit", func(c *core.Context) error {
+	app.Router().Handle("/submit", func(c *core.Context) error {
 		return c.Text(http.StatusOK, "submitted")
 	})
 
@@ -98,8 +131,7 @@ func TestCSRFMiddleware(t *testing.T) {
 }
 
 func TestSessionAndStaticAndRateLimit(t *testing.T) {
-	store := memstore.New(0)
-	defer store.Close()
+	store := newStubSessionStore()
 
 	fsys := fstest.MapFS{
 		"app.js": &fstest.MapFile{Data: []byte("console.log('hi');")},
@@ -112,11 +144,11 @@ func TestSessionAndStaticAndRateLimit(t *testing.T) {
 		router.RateLimit(router.RateLimitOptions{Limit: 2, Window: time.Minute}),
 	)
 
-	app.Router().Get("/set", func(c *core.Context) error {
+	app.Router().Handle("/set", func(c *core.Context) error {
 		session.FromContext(c.Context()).Set("user", "alice")
 		return c.Text(http.StatusOK, "set")
 	})
-	app.Router().Get("/get", func(c *core.Context) error {
+	app.Router().Handle("/get", func(c *core.Context) error {
 		return c.Text(http.StatusOK, session.FromContext(c.Context()).GetString("user"))
 	})
 
@@ -146,7 +178,7 @@ func TestSessionAndStaticAndRateLimit(t *testing.T) {
 	// Static check on fresh app
 	staticApp := router.NewApp()
 	staticApp.Use(router.Static(fsys, router.StaticOptions{Prefix: "/static"}))
-	staticApp.Router().Get("/static/*", func(c *core.Context) error {
+	staticApp.Router().Handle("/static/*", func(c *core.Context) error {
 		return c.Text(http.StatusNotFound, "Not Found")
 	})
 	staticRec := execApp(staticApp, http.MethodGet, "/static/app.js", nil, nil)
@@ -162,7 +194,7 @@ func TestSecurityHardeningCORS_RateLimit_Timeout(t *testing.T) {
 		AllowOrigins:     []string{"*"},
 		AllowCredentials: true,
 	}))
-	corsApp.Router().Get("/data", func(c *core.Context) error { return c.Text(http.StatusOK, "ok") })
+	corsApp.Router().Handle("/data", func(c *core.Context) error { return c.Text(http.StatusOK, "ok") })
 	corsRec := execApp(corsApp, http.MethodGet, "/data", nil, map[string]string{"Origin": "https://evil.example"})
 	if corsRec.Header().Get("Access-Control-Allow-Origin") != "*" || corsRec.Header().Get("Access-Control-Allow-Credentials") != "" {
 		t.Fatalf("unexpected CORS wildcard+credentials headers: %v", corsRec.Header())
@@ -171,7 +203,7 @@ func TestSecurityHardeningCORS_RateLimit_Timeout(t *testing.T) {
 	// 2. RateLimit ignores spoofed XFF and caps MaxKeys
 	rlApp := router.NewApp()
 	rlApp.Use(router.RateLimit(router.RateLimitOptions{Limit: 1, Window: time.Minute, MaxKeys: 2}))
-	rlApp.Router().Get("/rl", func(c *core.Context) error { return c.Text(http.StatusOK, "ok") })
+	rlApp.Router().Handle("/rl", func(c *core.Context) error { return c.Text(http.StatusOK, "ok") })
 	r1 := execApp(rlApp, http.MethodGet, "/rl", nil, map[string]string{"X-Forwarded-For": "1.1.1.1"})
 	r2 := execApp(rlApp, http.MethodGet, "/rl", nil, map[string]string{"X-Forwarded-For": "2.2.2.2"})
 	if r1.Code != http.StatusOK || r2.Code != http.StatusTooManyRequests {
@@ -181,7 +213,7 @@ func TestSecurityHardeningCORS_RateLimit_Timeout(t *testing.T) {
 	// 3. Timeout drops late writes safely under -race
 	toApp := router.NewApp()
 	toApp.Use(router.Timeout(10 * time.Millisecond))
-	toApp.Router().Get("/slow", func(c *core.Context) error {
+	toApp.Router().Handle("/slow", func(c *core.Context) error {
 		time.Sleep(40 * time.Millisecond)
 		return c.Text(http.StatusOK, "too-late")
 	})
@@ -190,4 +222,105 @@ func TestSecurityHardeningCORS_RateLimit_Timeout(t *testing.T) {
 		t.Fatalf("expected 504 Gateway Timeout, got %d", toRec.Code)
 	}
 	time.Sleep(50 * time.Millisecond)
+
+	// 4. Timeout preserves app, params, store, and ClientIP on fast path
+	fastApp := router.NewApp()
+	fastApp.Use(func(next core.HandlerFunc) core.HandlerFunc {
+		return func(c *core.Context) error {
+			c.Set("user_id", "u-1")
+			return next(c)
+		}
+	})
+	fastApp.Use(router.Timeout(200 * time.Millisecond))
+	fastApp.Router().Get("/users/{id}", func(c *core.Context) error {
+		uid, _ := c.Get("user_id")
+		return c.Text(http.StatusOK, c.Param("id")+":"+uid.(string)+":"+c.ClientIP())
+	})
+	reqFast := httptest.NewRequest(http.MethodGet, "/users/42", nil)
+	reqFast.RemoteAddr = "10.0.0.5:1234"
+	recFast := httptest.NewRecorder()
+	fastApp.ServeHTTP(recFast, reqFast)
+	if recFast.Code != http.StatusOK || recFast.Body.String() != "42:u-1:10.0.0.5" {
+		t.Fatalf("Timeout fast path mismatch: %d %q", recFast.Code, recFast.Body.String())
+	}
+}
+
+type stubRateLimitStore struct {
+	mu     sync.Mutex
+	counts map[string]int64
+}
+
+func (s *stubRateLimitStore) Increment(_ context.Context, key string, _ time.Duration) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.counts == nil {
+		s.counts = make(map[string]int64)
+	}
+	s.counts[key]++
+	return s.counts[key], nil
+}
+
+func TestSecurityMiddlewareEnhancements(t *testing.T) {
+	// 1. CORS AllowOriginFunc + Vary: Origin
+	corsApp := router.NewApp()
+	corsApp.Use(router.CORS(router.CORSOptions{
+		AllowOriginFunc:  func(origin string) bool { return strings.HasSuffix(origin, ".bourbon.dev") },
+		AllowMethods:     []string{http.MethodGet, http.MethodPost},
+		AllowCredentials: true,
+	}))
+	corsApp.Router().Get("/ping", func(c *core.Context) error { return c.Text(http.StatusOK, "pong") })
+	recCORS := execApp(corsApp, http.MethodGet, "/ping", nil, map[string]string{"Origin": "https://app.bourbon.dev"})
+	if recCORS.Header().Get("Access-Control-Allow-Origin") != "https://app.bourbon.dev" ||
+		recCORS.Header().Get("Vary") != "Origin" ||
+		recCORS.Header().Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatalf("unexpected CORS headers: %v", recCORS.Header())
+	}
+
+	// 2. CSRF Fetch Metadata (blocks cross-site, permits same-origin)
+	csrfApp := router.NewApp()
+	csrfApp.Use(router.CSRF())
+	csrfApp.Router().Post("/save", func(c *core.Context) error { return c.Text(http.StatusOK, "saved") })
+	crossRec := execApp(csrfApp, http.MethodPost, "/save", nil, map[string]string{"Sec-Fetch-Site": "cross-site"})
+	if crossRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-site Fetch Metadata, got %d", crossRec.Code)
+	}
+	sameRec := execApp(csrfApp, http.MethodPost, "/save", nil, map[string]string{"Sec-Fetch-Site": "same-origin"})
+	if sameRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for same-origin Fetch Metadata, got %d", sameRec.Code)
+	}
+
+	// 3. SecurityHeaders CSPNonce + PermissionsPolicy
+	secApp := router.NewApp()
+	secApp.Use(router.SecurityHeaders(router.SecurityHeadersOptions{
+		ContentTypeNosniff:    true,
+		ContentSecurityPolicy: "default-src 'self'; script-src 'nonce-{nonce}'",
+		CSPNonce:              true,
+		PermissionsPolicy:     "geolocation=()",
+	}))
+	secApp.Router().Get("/sec", func(c *core.Context) error {
+		return c.Text(http.StatusOK, router.CSPNonce(c))
+	})
+	secRec := execApp(secApp, http.MethodGet, "/sec", nil, nil)
+	nonce := secRec.Body.String()
+	if nonce == "" || !strings.Contains(secRec.Header().Get("Content-Security-Policy"), "'nonce-"+nonce+"'") {
+		t.Fatalf("CSP nonce mismatch: body=%q csp=%q", nonce, secRec.Header().Get("Content-Security-Policy"))
+	}
+	if secRec.Header().Get("Permissions-Policy") != "geolocation=()" {
+		t.Fatalf("missing Permissions-Policy: %q", secRec.Header().Get("Permissions-Policy"))
+	}
+
+	// 4. RateLimit with custom RateLimitStore
+	rlStoreApp := router.NewApp()
+	rlStoreApp.Use(router.RateLimit(router.RateLimitOptions{
+		Limit:  1,
+		Window: time.Minute,
+		Store:  &stubRateLimitStore{},
+	}))
+	rlStoreApp.Router().Get("/limited", func(c *core.Context) error { return c.Text(http.StatusOK, "ok") })
+	if r1 := execApp(rlStoreApp, http.MethodGet, "/limited", nil, nil); r1.Code != http.StatusOK {
+		t.Fatalf("expected 200 on first request, got %d", r1.Code)
+	}
+	if r2 := execApp(rlStoreApp, http.MethodGet, "/limited", nil, nil); r2.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on second request, got %d", r2.Code)
+	}
 }

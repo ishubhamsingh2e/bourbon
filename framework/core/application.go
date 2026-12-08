@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ishubhamsingh2e/bourbon/framework/storage"
 	"github.com/ishubhamsingh2e/bourbon/framework/view"
 )
 
@@ -58,6 +59,29 @@ func WrapHTTP(h http.Handler) HandlerFunc {
 	}
 }
 
+// TypedMeta holds request and response Go types captured from core.Typed[Req, Res].
+type TypedMeta struct {
+	RequestType reflect.Type
+	ResultType  reflect.Type
+}
+
+var typedMetaRegistry sync.Map // map[uintptr]TypedMeta
+
+// LookupTypedMeta returns the request and response types registered for a Typed handler, if any.
+func LookupTypedMeta(h any) (TypedMeta, bool) {
+	if h == nil {
+		return TypedMeta{}, false
+	}
+	rv := reflect.ValueOf(h)
+	if rv.Kind() != reflect.Func || rv.IsNil() {
+		return TypedMeta{}, false
+	}
+	if v, ok := typedMetaRegistry.Load(rv.Pointer()); ok {
+		return v.(TypedMeta), true
+	}
+	return TypedMeta{}, false
+}
+
 // Typed wraps a strongly typed endpoint function into a Bourbon HandlerFunc.
 // GET, HEAD, and DELETE requests bind query parameters; other methods bind the request body.
 func Typed[Req any, Res any](fn func(ctx stdctx.Context, req Req) (Res, error)) HandlerFunc {
@@ -69,7 +93,7 @@ func Typed[Req any, Res any](fn func(ctx stdctx.Context, req Req) (Res, error)) 
 	resType := reflect.TypeOf(zeroRes)
 	isEmptyRes := resType != nil && resType.Kind() == reflect.Struct && resType.NumField() == 0
 
-	return func(c *Context) error {
+	h := func(c *Context) error {
 		var req Req
 		if hasReqFields {
 			switch c.Method() {
@@ -94,6 +118,11 @@ func Typed[Req any, Res any](fn func(ctx stdctx.Context, req Req) (Res, error)) 
 		}
 		return c.JSON(http.StatusOK, res)
 	}
+	typedMetaRegistry.Store(reflect.ValueOf(h).Pointer(), TypedMeta{
+		RequestType: reqType,
+		ResultType:  resType,
+	})
+	return h
 }
 
 // Option configures a core.App instance.
@@ -111,7 +140,16 @@ type App struct {
 	shutdownTimeout time.Duration
 	lifecycles      []Lifecycle
 	renderer        view.Renderer
+	storage         storage.Storage
+	sharedViewData  map[string]any
 	trustedProxies  []netip.Prefix
+	structValidator func(any) error
+	bgWG            sync.WaitGroup
+	bgErrHandler    func(stdctx.Context, error)
+	ticks           []Tick
+	tickMu          sync.Mutex
+	tickCancel      stdctx.CancelFunc
+	tickWG          sync.WaitGroup
 }
 
 // New constructs a Bourbon App defaulting to Go's inbuilt net/http driver (or a single registered HTTP adapter)
@@ -150,6 +188,7 @@ func (a *App) DispatchHandler(h HandlerFunc, t Transport) {
 	c := a.ctxPool.Get().(*Context)
 	c.reset(t, a.maxBodyBytes)
 	c.app = a
+	c.Ctx = WithApp(c.Context(), a)
 	defer func() {
 		c.reset(nil, 0)
 		a.ctxPool.Put(c)
@@ -240,6 +279,44 @@ func WithRenderer(r view.Renderer) Option {
 	}
 }
 
+// WithStorage attaches a default storage.Storage backend accessible via App.Storage() and Context.StorageFile/DownloadStorage.
+func WithStorage(s storage.Storage) Option {
+	return func(a *App) {
+		if s != nil {
+			a.storage = s
+		}
+	}
+}
+
+// WithSharedView registers global key-value pairs merged into map data passed to Context.View and Context.ViewLayout.
+func WithSharedView(data map[string]any) Option {
+	return func(a *App) {
+		if len(data) == 0 {
+			return
+		}
+		if a.sharedViewData == nil {
+			a.sharedViewData = make(map[string]any, len(data))
+		}
+		for k, v := range data {
+			a.sharedViewData[k] = v
+		}
+	}
+}
+
+// Storage returns the default storage.Storage configured on App, or nil if none is set.
+func (a *App) Storage() storage.Storage {
+	return a.storage
+}
+
+// WithStructValidator attaches a fallback struct validator invoked automatically by Bind/Typed when dst does not implement Validator.
+func WithStructValidator(fn func(any) error) Option {
+	return func(a *App) {
+		if fn != nil {
+			a.structValidator = fn
+		}
+	}
+}
+
 // WithTrustedProxies configures CIDR ranges whose X-Forwarded-For / X-Real-IP headers
 // are honored by Context.ClientIP(). Without this, ClientIP() uses RemoteAddr only.
 func WithTrustedProxies(cidrs ...string) Option {
@@ -319,6 +396,7 @@ func (a *App) Run(ctx stdctx.Context) error {
 			return fmt.Errorf("core: lifecycle start failed: %w", err)
 		}
 	}
+	a.StartTicks(ctx, Host{Kind: "server"})
 
 	if td, ok := a.router.(TransportDispatcher); ok {
 		td.Compile()
@@ -358,7 +436,8 @@ func (a *App) Run(ctx stdctx.Context) error {
 	return a.Shutdown(shutdownCtx)
 }
 
-// Shutdown drains the HTTP server first and then shuts down lifecycle hooks in reverse order.
+// Shutdown drains the HTTP server, waits for in-flight Background tasks, runs RunOnShutdown ticks,
+// and shuts down lifecycle hooks in reverse order.
 func (a *App) Shutdown(ctx stdctx.Context) error {
 	var errs []error
 	if a.server != nil {
@@ -366,6 +445,20 @@ func (a *App) Shutdown(ctx stdctx.Context) error {
 			errs = append(errs, fmt.Errorf("core: http server shutdown failed: %w", err))
 		}
 	}
+
+	bgDone := make(chan struct{})
+	go func() {
+		a.bgWG.Wait()
+		close(bgDone)
+	}()
+	select {
+	case <-bgDone:
+	case <-ctx.Done():
+		errs = append(errs, fmt.Errorf("core: background task drain timed out: %w", ctx.Err()))
+	}
+
+	a.stopTicks(ctx)
+
 	if err := a.shutdownLifecycles(ctx); err != nil {
 		errs = append(errs, err)
 	}

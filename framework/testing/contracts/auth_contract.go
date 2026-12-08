@@ -105,7 +105,7 @@ func VerifyTokenManagerContract(t *testing.T, tm auth.TokenManager) {
 func VerifyHTTPDriverContract(t *testing.T, driver core.HTTPDriver) {
 	t.Helper()
 	app := core.New(core.WithHTTPDriver(driver))
-	app.Router().Get("/hello/{name}", func(c *core.Context) error {
+	app.Router().Handle("/hello/{name}", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"hello": c.Param("name")})
 	})
 

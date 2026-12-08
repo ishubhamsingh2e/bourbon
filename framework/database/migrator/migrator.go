@@ -133,6 +133,12 @@ func New(db *sql.DB, dir string, dialectName string) (*Migrator, error) {
 // Migrate applies all pending migrations.
 func (m *Migrator) Migrate() error {
 	ctx := context.Background()
+	unlock, err := AcquireSQLAdvisoryLock(ctx, m.db, m.dialect, "bourbon_sql_migrations")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unlock() }()
+
 	if err := m.ensureVersionTable(ctx); err != nil {
 		return fmt.Errorf("migrator: ensure version table: %w", err)
 	}
@@ -417,14 +423,138 @@ func collectSQLMigrations(dir string) ([]sqlMigrationFile, error) {
 func splitSQLStatements(raw string) []string {
 	cleaned := strings.ReplaceAll(raw, "-- +goose StatementBegin", "")
 	cleaned = strings.ReplaceAll(cleaned, "-- +goose StatementEnd", "")
-	parts := strings.Split(cleaned, ";")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if trimmed := strings.TrimSpace(p); trimmed != "" {
-			out = append(out, trimmed)
+
+	var out []string
+	var cur strings.Builder
+	n := len(cleaned)
+	inSingle := false
+	inDouble := false
+	inLineComment := false
+	inBlockComment := false
+	dollarTag := ""
+
+	for i := 0; i < n; i++ {
+		ch := cleaned[i]
+		next := byte(0)
+		if i+1 < n {
+			next = cleaned[i+1]
 		}
+
+		if inLineComment {
+			cur.WriteByte(ch)
+			if ch == '\n' {
+				inLineComment = false
+			}
+			continue
+		}
+		if inBlockComment {
+			cur.WriteByte(ch)
+			if ch == '*' && next == '/' {
+				cur.WriteByte('/')
+				i++
+				inBlockComment = false
+			}
+			continue
+		}
+		if dollarTag != "" {
+			if strings.HasPrefix(cleaned[i:], dollarTag) {
+				cur.WriteString(dollarTag)
+				i += len(dollarTag) - 1
+				dollarTag = ""
+				continue
+			}
+			cur.WriteByte(ch)
+			continue
+		}
+		if inSingle {
+			cur.WriteByte(ch)
+			if ch == '\'' {
+				if next == '\'' {
+					cur.WriteByte('\'')
+					i++
+				} else {
+					inSingle = false
+				}
+			} else if ch == '\\' && next != 0 {
+				cur.WriteByte(next)
+				i++
+			}
+			continue
+		}
+		if inDouble {
+			cur.WriteByte(ch)
+			if ch == '"' {
+				if next == '"' {
+					cur.WriteByte('"')
+					i++
+				} else {
+					inDouble = false
+				}
+			}
+			continue
+		}
+
+		if ch == '-' && next == '-' {
+			inLineComment = true
+			cur.WriteString("--")
+			i++
+			continue
+		}
+		if ch == '/' && next == '*' {
+			inBlockComment = true
+			cur.WriteString("/*")
+			i++
+			continue
+		}
+		if ch == '\'' {
+			inSingle = true
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '"' {
+			inDouble = true
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '$' {
+			if tag, ok := parseDollarTag(cleaned[i:]); ok {
+				dollarTag = tag
+				cur.WriteString(tag)
+				i += len(tag) - 1
+				continue
+			}
+		}
+		if ch == ';' {
+			if trimmed := strings.TrimSpace(cur.String()); trimmed != "" {
+				out = append(out, trimmed)
+			}
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+
+	if trimmed := strings.TrimSpace(cur.String()); trimmed != "" {
+		out = append(out, trimmed)
 	}
 	return out
+}
+
+func parseDollarTag(s string) (string, bool) {
+	if len(s) < 2 || s[0] != '$' {
+		return "", false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if c == '$' {
+			return s[:i+1], true
+		}
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+		if !isValid {
+			return "", false
+		}
+	}
+	return "", false
 }
 
 // Create generates a new timestamped migration file with Up and Down sections.

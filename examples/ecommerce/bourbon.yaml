@@ -1,10 +1,13 @@
-version: 1
-name: ecommerce
-profile: fullstack
-structure: feature
-entrypoint: "."
-migrations_dir: "db/migrations"
-routes_file: "main.go"
-db: sqlite
-cache: memory
-auth: session
+version: "1"
+
+project:
+  name: ecommerce
+  profile: fullstack
+  structure: feature
+  go_module: ecommerce
+  entrypoint: .
+  migrate_cmd: ./cmd/migrate
+
+paths:
+  source_dir: internal/modules
+  migrations_dir: db/migrations

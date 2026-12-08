@@ -5,34 +5,37 @@ import (
 	"embed"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 
 	"todo/config"
-	"todo/db/migrations"
 	"todo/db/seeds"
 	"todo/internal/modules/todos"
 
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/template"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/database"
-	"github.com/ishubhamsingh2e/bourbon/framework/database/migrator"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
-	"github.com/ishubhamsingh2e/bourbon/framework/template"
 )
 
 //go:embed templates static
 var assetsFS embed.FS
 
 func buildApp(cfg *config.Settings, db database.DB, log *slog.Logger) (*core.App, error) {
-	tmplFS, err := fs.Sub(assetsFS, "templates")
+	views, err := template.Open(assetsFS,
+		template.WithDir("templates"),
+		template.WithExtensions("*.html"),
+		template.WithDevMode(cfg.AppEnv == "development"),
+	)
 	if err != nil {
 		return nil, err
 	}
+
 	staticFS, err := fs.Sub(assetsFS, "static")
 	if err != nil {
 		return nil, err
 	}
 
-	views := template.New(tmplFS, "*.html", cfg.AppEnv == "development")
 	app := router.NewApp(
 		core.WithAddr(cfg.Addr()),
 		core.WithRenderer(views),
@@ -43,12 +46,9 @@ func buildApp(cfg *config.Settings, db database.DB, log *slog.Logger) (*core.App
 		router.Recovery(log),
 		router.Logger(log),
 		router.WithDB(db),
-		router.Static(staticFS, router.StaticOptions{Prefix: "/static"}),
 	)
 
-	app.Router().Get("/static/*", func(c *core.Context) error {
-		return c.Text(404, "Not Found")
-	})
+	app.Router().Mount("/static", http.FileServerFS(staticFS))
 	todos.RegisterRoutes(app.Router(), todos.NewHandler())
 	return app, nil
 }
@@ -64,13 +64,8 @@ func main() {
 	}
 	defer db.Close()
 
-	ctx := database.WithDB(context.Background(), db)
-	if err := migrator.NewGoRunner(db, nil, migrations.All()...).Migrate(ctx); err != nil {
-		log.Error("migration failed", "err", err)
-		os.Exit(1)
-	}
-
 	if cfg.SeedOnBoot {
+		ctx := database.WithDB(context.Background(), db)
 		if _, err := seeds.SeedTodos(ctx, false); err != nil {
 			log.Error("seed failed", "err", err)
 			os.Exit(1)

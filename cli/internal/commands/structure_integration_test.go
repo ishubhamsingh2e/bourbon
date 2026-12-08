@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ishubhamsingh2e/bourbon/cli/internal/config"
 )
 
 func repoRootForTest(t *testing.T) string {
@@ -18,14 +20,18 @@ func repoRootForTest(t *testing.T) string {
 	return filepath.Clean(filepath.Join(wd, "..", "..", ".."))
 }
 
-func TestInitCustomMigrationsAndBuildDryRun(t *testing.T) {
+func TestCustomMigrationsAndBuildDryRun(t *testing.T) {
 	bourbonRoot := repoRootForTest(t)
 	root := t.TempDir()
-	_ = os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/customapp\n\ngo 1.25.0\n\nrequire (\n\tgithub.com/ishubhamsingh2e/bourbon/framework v0.0.1\n\tgithub.com/ishubhamsingh2e/bourbon/adapters/sqlite v0.0.1\n)\n\nreplace github.com/ishubhamsingh2e/bourbon/framework => "+filepath.Join(bourbonRoot, "framework")+"\nreplace github.com/ishubhamsingh2e/bourbon/adapters/sqlite => "+filepath.Join(bourbonRoot, "adapters", "sqlite")+"\n"), 0644)
+	_ = os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/customapp\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/ishubhamsingh2e/bourbon/framework v0.0.1\n\tgithub.com/ishubhamsingh2e/bourbon/adapters/sqlite v0.0.1\n)\n\nreplace github.com/ishubhamsingh2e/bourbon/framework => "+filepath.Join(bourbonRoot, "framework")+"\nreplace github.com/ishubhamsingh2e/bourbon/adapters/sqlite => "+filepath.Join(bourbonRoot, "adapters", "sqlite")+"\n"), 0644)
+	seedLocalGoSum(root, filepath.Join(bourbonRoot, "framework", "go.sum"))
+	seedLocalGoSum(root, filepath.Join(bourbonRoot, "adapters", "sqlite", "go.sum"))
+	seedLocalGoModIndirects(root, filepath.Join(bourbonRoot, "framework", "go.mod"), filepath.Join(bourbonRoot, "adapters", "sqlite", "go.mod"))
 	_ = os.MkdirAll(filepath.Join(root, "cmd", "api"), 0755)
 	_ = os.WriteFile(filepath.Join(root, "cmd", "api", "main.go"), []byte("package main\nfunc main() {}\n"), 0644)
 	_ = os.MkdirAll(filepath.Join(root, "internal", "domain"), 0755)
 	_ = os.MkdirAll(filepath.Join(root, "sql", "migrations"), 0755)
+	_ = os.WriteFile(filepath.Join(root, "bourbon.yaml"), []byte("version: \"1\"\n\nproject:\n  name: customapp\n  profile: api\n  structure: hexagonal\n  go_module: example.com/customapp\n  entrypoint: \"./cmd/api\"\n\npaths:\n  source_dir: \"internal/adapters/http\"\n  migrations_dir: \"sql/migrations\"\n"), 0644)
 
 	oldWd, _ := os.Getwd()
 	_ = os.Chdir(filepath.Join(root, "internal", "domain"))
@@ -33,19 +39,6 @@ func TestInitCustomMigrationsAndBuildDryRun(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	runner := NewRunner(&stdout, &stderr)
-
-	if code := runner.Run([]string{"init"}); code != 0 {
-		t.Fatalf("bourbon init failed: %s", stderr.String())
-	}
-
-	raw, err := os.ReadFile(filepath.Join(root, "bourbon.yaml"))
-	if err != nil {
-		t.Fatalf("expected bourbon.yaml at project root: %v", err)
-	}
-	yamlStr := string(raw)
-	if !strings.Contains(yamlStr, `entrypoint: "./cmd/api"`) || !strings.Contains(yamlStr, `migrations_dir: "sql/migrations"`) {
-		t.Fatalf("unexpected initialized bourbon.yaml:\n%s", yamlStr)
-	}
 
 	stdout.Reset()
 	stderr.Reset()
@@ -94,8 +87,10 @@ func TestGeneratedComponentsCompileAcrossAllStructures(t *testing.T) {
 	for _, structure := range []string{"feature", "layered", "hexagonal", "minimal"} {
 		t.Run(structure, func(t *testing.T) {
 			projDir := t.TempDir()
-			modContent := "module example.com/testproj\n\ngo 1.25.0\n\nrequire github.com/ishubhamsingh2e/bourbon/framework v0.0.1\n\nreplace github.com/ishubhamsingh2e/bourbon/framework => " + filepath.Join(bourbonRoot, "framework") + "\n"
+			modContent := "module example.com/testproj\n\ngo 1.26.0\n\nrequire github.com/ishubhamsingh2e/bourbon/framework v0.0.1\n\nreplace github.com/ishubhamsingh2e/bourbon/framework => " + filepath.Join(bourbonRoot, "framework") + "\n"
 			_ = os.WriteFile(filepath.Join(projDir, "go.mod"), []byte(modContent), 0644)
+			seedLocalGoSum(projDir, filepath.Join(bourbonRoot, "framework", "go.sum"))
+			seedLocalGoModIndirects(projDir, filepath.Join(bourbonRoot, "framework", "go.mod"))
 
 			oldWd, _ := os.Getwd()
 			_ = os.Chdir(projDir)
@@ -104,8 +99,9 @@ func TestGeneratedComponentsCompileAcrossAllStructures(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			runner := NewRunner(&stdout, &stderr)
 
-			if code := runner.Run([]string{"init", "--structure=" + structure}); code != 0 {
-				t.Fatalf("init --structure=%s failed: %s", structure, stderr.String())
+			m := config.DefaultManifest("testproj", "example.com/testproj", "api", structure)
+			if err := os.WriteFile(filepath.Join(projDir, "bourbon.yaml"), []byte(m.FormatYAML()), 0644); err != nil {
+				t.Fatalf("write bourbon.yaml (%s) failed: %v", structure, err)
 			}
 
 			stdout.Reset()

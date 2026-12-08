@@ -4,21 +4,42 @@ description: Store uploaded files safely on local disk with path-traversal prote
 icon: Mail
 ---
 
-## Local Filesystem Storage (`framework/storage/localfs`)
+## Local Filesystem Storage (`adapters/stdlib/storage/localfs`)
 
-`localfs.New(rootDir, baseURL...)` stores objects relative to a canonicalized root directory (`Put`, `Get`, `Delete`, `Exists`, `Size`, `URL`) while rejecting directory traversal escapes (`../`):
+`localfs.NewWithOptions` (or `localfs.Config{...}.Open()`) stores objects relative to a canonicalized root directory (`os.Root`-backed against path traversal and symlink escapes) and provides `Handler()` for safe HTTP serving:
 
 ```go
-store, err := localfs.New("./storage/uploads", "/uploads")
+store, err := localfs.NewWithOptions("./storage/uploads", localfs.WithBaseURL("/uploads"))
 if err != nil {
 	log.Fatal(err)
 }
 
-if err := store.Put(ctx, "avatars/alice.png", fileReader); err != nil {
-	return err
-}
+// Mount safe file serving directly on the router:
+app.Router().Mount("/uploads", store.Handler())
+```
 
-publicURL, _ := store.URL(ctx, "avatars/alice.png")
+## Typed Helpers & Multi-Disk Registry (`framework/storage`)
+
+Use package helpers for common operations without manual `io.Reader` boilerplate:
+
+```go
+// Bytes, strings, copy, move, and multipart uploads:
+_ = storage.PutString(ctx, store, "notes/hello.txt", "hello")
+_ = storage.Copy(ctx, store, "notes/hello.txt", "notes/backup.txt")
+key, err := storage.SaveUpload(c, c.App().Storage(), fileHeader, "avatars")
+
+// Stream directly from handlers via core.WithStorage(store):
+return c.DownloadStorage("invoices/101.pdf", "invoice-101.pdf")
+```
+
+Configure multiple named disks explicitly in code with `storage.NewDisks`:
+
+```go
+disks := storage.NewDisks("public", map[string]storage.Storage{
+	"public":  publicLocalFS,
+	"private": privateLocalFS,
+})
+priv, err := disks.Disk("private")
 ```
 
 ## Mailers (`framework/mail`)

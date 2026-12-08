@@ -35,7 +35,7 @@ func Register(name string, d Dialect) {
 // Get returns the dialect registered for the given driver or database name.
 func Get(name string) (Dialect, error) {
 	dialectsMu.RLock()
-	dialectsMu.RUnlock()
+	defer dialectsMu.RUnlock()
 
 	norm := strings.ToLower(strings.TrimSpace(name))
 	if d, ok := dialects[norm]; ok {

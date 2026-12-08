@@ -8,16 +8,22 @@ icon: Route
 
 ## Registering Routes
 
-Access the router from `app.Router()` and register handlers using HTTP method helpers:
+Access the router from `app.Router()` and register `(pattern, handler)` routes with `Handle`. Each handler decides which HTTP methods it accepts—either directly or via `router.Methods(router.MethodHandlers{...})`:
 
 ```go
 r := app.Router()
 
-r.Get("/healthz", health.Liveness())
-r.Post("/api/orders", ctrl.Create)
-r.Put("/api/orders/{id}", ctrl.Replace)
-r.Patch("/api/orders/{id}", ctrl.Update)
-r.Delete("/api/orders/{id}", ctrl.Destroy)
+r.Handle("/healthz", health.Liveness())
+r.Handle("/api/orders", router.Methods(router.MethodHandlers{
+	Get:  ctrl.List,
+	Post: ctrl.Create,
+}))
+r.Handle("/api/orders/{id}", router.Methods(router.MethodHandlers{
+	Get:    ctrl.Show,
+	Put:    ctrl.Replace,
+	Patch:  ctrl.Update,
+	Delete: ctrl.Destroy,
+}))
 ```
 
 ## Typed Path Parameters
@@ -25,53 +31,54 @@ r.Delete("/api/orders/{id}", ctrl.Destroy)
 In addition to plain `{id}` captures and `*` catch-all suffixes, Bourbon supports built-in parameter constraints with automatic fallthrough (`404` when a pattern constraint does not match):
 
 ```go
-r.Get("/users/new", ctrl.NewForm)            // static wins first
-r.Get("/users/{id:int}", ctrl.ShowInt)       // signed integers: 42, -7
-r.Get("/orders/{id:uuid}", ctrl.ShowUUID)    // UUID v4/standard format
-r.Get("/posts/{slug:slug}", ctrl.ShowSlug)   // lowercase alphanumeric & hyphens
-r.Get("/prices/{amount:float}", ctrl.Price)  // floating point
-r.Get("/flags/{active:bool}", ctrl.Flag)     // true / false
-r.Get("/items/{sku:[A-Z]{3}-[0-9]{2}}", ctrl.Item) // custom regex
-r.Get("/files/*", ctrl.ServeFile)            // wildcard remainder
+r.Handle("/users/new", ctrl.NewForm)            // static wins first
+r.Handle("/users/{id:int}", ctrl.ShowInt)       // signed integers: 42, -7
+r.Handle("/orders/{id:uuid}", ctrl.ShowUUID)    // UUID v4/standard format
+r.Handle("/posts/{slug:slug}", ctrl.ShowSlug)   // lowercase alphanumeric & hyphens
+r.Handle("/prices/{amount:float}", ctrl.Price)  // floating point
+r.Handle("/flags/{active:bool}", ctrl.Flag)     // true / false
+r.Handle("/items/{sku:[A-Z]{3}-[0-9]{2}}", ctrl.Item) // custom regex
+r.Handle("/files/*", ctrl.ServeFile)            // wildcard remainder
 ```
 
-## Groups, Prefixes & API Versioning
+## Prefixes, Middleware & API Versioning
 
-Organize routes and scoped middleware with `Route`, `Group`, `With`, and `Version`:
+Organize routes and scoped middleware with `Prefix` and `With`:
 
 ```go
-// Scoped path prefix
-r.Route("/api", func(api router.Router[core.HandlerFunc]) {
-	// Middleware applied only within this sub-group
-	api.With(authbourbon.RequireAuth(authManager)).Group(func(authed router.Router[core.HandlerFunc]) {
-		authed.Get("/me", profileCtrl.Me)
-		authed.Post("/tokens/revoke", authCtrl.Revoke)
-	})
+// Scoped path prefix (also used for API versioning)
+r.Prefix("/api/v1", func(v1 router.Router[core.HandlerFunc]) {
+	v1.Handle("/catalog", router.Methods(router.MethodHandlers{
+		Get: catalogCtrl.List,
+	}))
 
-	// Prefix routes with /v1
-	router.Version(api, "v1", func(v1 router.Router[core.HandlerFunc]) {
-		v1.Get("/catalog", catalogCtrl.List)
+	// Middleware applied only within this sub-prefix
+	v1.With(authbourbon.RequireAuth(authManager)).Prefix("", func(authed router.Router[core.HandlerFunc]) {
+		authed.Handle("/me", profileCtrl.Me)
+		authed.Handle("/tokens/revoke", authCtrl.Revoke)
 	})
 })
 ```
 
-## REST Resource Controller
+## Verb Routing, `HEAD` Fallback & `405 Allow`
 
-Mount standard CRUD endpoints for a resource using `router.Resource` (implementing `Index`, `Show`, `Create`, `Update`, `Delete` on `router.ResourceController[core.HandlerFunc]`):
+Register method-specific routes directly with `Get`, `Post`, `Put`, `Patch`, `Delete`, `Options`, or `Method`:
 
 ```go
-router.Resource(r, "/api/articles", articleController)
-// Registers: GET /api/articles, GET /api/articles/{id},
-// POST /api/articles, PUT /api/articles/{id}, DELETE /api/articles/{id}
+r.Get("/users", listUsers)
+r.Post("/users", createUser)
+r.Delete("/users/{id}", deleteUser)
 ```
+
+`GET` routes automatically satisfy `HEAD` requests, and unmatched methods on a known path return `405 Method Not Allowed` with a populated `Allow` response header.
 
 ## Bridging Standard `net/http` Handlers
 
 When integrating third-party `http.Handler` utilities (metrics exporters, Swagger assets, pprof, or SSE endpoints), use `core.WrapHTTP` or `r.Mount`:
 
 ```go
-r.Get("/metrics", core.WrapHTTP(metrics.HandlerFunc()))
-r.Mount("/debug/pprof", pprofMux) // adapts http.Handler via fasthttpadaptor
+r.Handle("/metrics", core.WrapHTTP(metrics))
+r.Mount("/debug/pprof", pprofMux) // inherits global + group middlewares and yields to specific routes
 ```
 
 <Callout type="info" title="Long-lived SSE streams">

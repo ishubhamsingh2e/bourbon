@@ -34,11 +34,6 @@ func NewRegistry(c *Container, app *core.App, modules ...Module) *Registry {
 	}
 }
 
-// Container returns the Registry's DI container.
-func (r *Registry) Container() *Container {
-	return r.container
-}
-
 // Start registers and boots all configured modules in order.
 func (r *Registry) Start(ctx context.Context) error {
 	for _, m := range r.modules {

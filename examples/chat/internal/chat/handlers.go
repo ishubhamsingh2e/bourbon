@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
-	"github.com/ishubhamsingh2e/bourbon/framework/auth/providers/jwt"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/auth/providers/jwt"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/realtime"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
@@ -226,9 +226,10 @@ func (h *Handler) authorizeRoom(c *core.Context) (string, string, error) {
 
 // RegisterRoutes mounts the chat REST and SSE endpoints onto r.
 func RegisterRoutes(r router.Router[core.HandlerFunc], h *Handler) {
-	r.Post("/api/rooms", h.CreateRoom)
-	r.Post("/api/rooms/{code}/join", h.JoinRoom)
-	r.Get("/api/rooms/{code}/messages", h.ListMessages)
-	r.Post("/api/rooms/{code}/messages", h.PostMessage)
-	r.Get("/api/rooms/{code}/stream", h.Stream)
+	r.Prefix("/api/rooms", func(rooms router.Router[core.HandlerFunc]) {
+		rooms.Handle("/", router.Methods(router.MethodHandlers{Post: h.CreateRoom}))
+		rooms.Handle("/{code}/join", router.Methods(router.MethodHandlers{Post: h.JoinRoom}))
+		rooms.Handle("/{code}/messages", router.Methods(router.MethodHandlers{Get: h.ListMessages, Post: h.PostMessage}))
+		rooms.Handle("/{code}/stream", router.Methods(router.MethodHandlers{Get: h.Stream}))
+	})
 }

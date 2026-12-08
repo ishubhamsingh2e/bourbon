@@ -18,7 +18,7 @@ func BenchmarkMiddlewarePipelineOverhead(b *testing.B) {
 	app.Use(router.CORS())
 	app.Use(router.Timeout(5 * time.Second))
 
-	app.Router().Get("/benchmark", func(c *core.Context) error {
+	app.Router().Handle("/benchmark", func(c *core.Context) error {
 		return c.Text(http.StatusOK, "ok")
 	})
 

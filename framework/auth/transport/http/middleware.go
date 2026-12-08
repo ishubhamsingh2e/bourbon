@@ -144,13 +144,8 @@ func OptionalAuthenticate(authenticator auth.Authenticator, opts ...Option) func
 	}
 }
 
-// RequirePermission enforces all required permissions via authorizer.
+// RequirePermission enforces that the authenticated Principal holds all required permissions.
 func RequirePermission(authorizer auth.Authorizer, required ...auth.Permission) func(http.Handler) http.Handler {
-	return RequireAllPermissions(authorizer, required...)
-}
-
-// RequireAllPermissions enforces that the authenticated Principal holds all required permissions.
-func RequireAllPermissions(authorizer auth.Authorizer, required ...auth.Permission) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, ok := auth.PrincipalFromContext(r.Context())

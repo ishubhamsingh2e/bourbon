@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, AlertCircle } from 'lucide-react';
-import { clsx } from 'clsx';
+import { RiCheckLine, RiErrorWarningLine, RiFileCopyLine } from '@remixicon/react';
+import { cn } from '@/lib/utils';
 
 interface CopyButtonProps {
   text: string;
@@ -52,17 +52,18 @@ export function CopyButton({
         aria-label={label}
         data-copied={status === 'copied' ? '' : undefined}
         data-failed={status === 'error' ? '' : undefined}
-        className={clsx(
-          'inline-flex min-h-7 min-w-7 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-background/80 px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        className={cn(
+          'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-background/80 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          showLabel ? 'min-h-7 px-3 py-1' : 'size-7 p-0',
           className,
         )}
       >
         {status === 'copied' ? (
-          <Check className="size-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+          <RiCheckLine className="size-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
         ) : status === 'error' ? (
-          <AlertCircle className="size-3.5 text-destructive" aria-hidden="true" />
+          <RiErrorWarningLine className="size-3.5 text-destructive" aria-hidden="true" />
         ) : (
-          <Copy className="size-3.5" aria-hidden="true" />
+          <RiFileCopyLine className="size-3.5" aria-hidden="true" />
         )}
         {showLabel ? (
           <span>

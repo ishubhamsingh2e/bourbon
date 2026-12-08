@@ -34,11 +34,11 @@ Technical guides are available in [website/docs/](website/docs/index.md):
 ## Core Capabilities
 
 - **Explicit Builder Pattern**: Clear `main.go` bootstrap via `app.New(...)` and `core.Provider` lifecycles (`Register`, `Boot`, `Shutdown`).
-- **Radix Trie Routing**: `router.Engine` supporting `{id}` params, route groups (`r.Route`, `r.Group`), API versioning (`router.Version`), REST resources (`router.Resource`), and native `*core.Context` or `http.Handler` handlers.
+- **Radix Trie Routing**: `router.Engine` supporting `{id}` params, Django-style `r.Handle(pattern, handler)` + `router.Methods(...)` dispatch, `r.Prefix` grouping/versioning, and native `*core.Context` or `http.Handler` handlers.
 - **Request Context**: `*core.Context` (`core/`) with JSON/query/form binding, JSON/string/blob/stream/template responses, and request-scoped helpers.
 - **Data Layer & SQL Migrations**: `database.DB` port, `database.WithTx` unit-of-work transactions, `scany/v2` generic query helpers, and SQL migrations powered by `pressly/goose/v3`.
-- **Isolated Hexagonal Auth & RBAC**: `AuthManager`, `providers/{jwt,session,apikey,oidc}`, `TokenManager` (refresh rotation & reuse revocation), `guards/{bruteforce,anomaly}`, wildcard `RBACAuthorizer`, `crypto/pbkdf2` password hashing, and isolated `auth/transport/{http,bourbon}` middlewares.
-- **View & Templating**: `html/template` engine (`template.Engine`) with custom helper registration and dev-mode reload.
+- **Isolated Hexagonal Auth & RBAC**: `AuthManager` & `RBACAuthorizer` contracts in `framework/auth` with `auth/transport/{http,bourbon}` middlewares, and concrete providers/stores/guards in `adapters/stdlib/auth/*` (or `adapters/jwt`).
+- **View & Templating**: `view.Renderer` contract in `framework/view` with `adapters/stdlib/template` (`html/template` engine).
 - **Async & Real-Time**: In-process event bus, job queue and worker pool, cron/interval scheduler, and Server-Sent Events (SSE).
 - **Observability & OpenAPI**: Kubernetes-style `/healthz` and `/readyz` probes, Prometheus text exposition (`/metrics`), and code-first OpenAPI 3.0 JSON + Swagger UI handlers.
 - **Developer CLI**: Live-reload dev server (`bourbon dev`), project scaffolding (`bourbon new`), code generators (`bourbon make`), and SQL migration runner (`bourbon migrate`).
@@ -108,17 +108,19 @@ func main() {
 	r.Use(router.CORS())
 	r.Use(router.Timeout(15 * time.Second))
 
-	r.Get("/healthz", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/healthz", core.WrapHTTP(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"healthy"}`))
-	})
+	})))
 
-	router.Version(r, "v1", func(v1 router.Router) {
-		v1.Get("/hello", func(c *core.Context) error {
-			return c.JSON(http.StatusOK, map[string]string{
-				"message": "Welcome to Bourbon!",
-			})
-		})
+	r.Prefix("/api/v1", func(v1 router.Router[core.HandlerFunc]) {
+		v1.Handle("/hello", router.Methods(router.MethodHandlers{
+			Get: func(c *core.Context) error {
+				return c.JSON(http.StatusOK, map[string]string{
+					"message": "Welcome to Bourbon!",
+				})
+			},
+		}))
 	})
 
 	log.Printf("Starting %s on %s:%d", cfg.App.Name, cfg.HTTP.Host, cfg.HTTP.Port)
@@ -145,16 +147,17 @@ GOWORK=off go test -benchmem -bench=. ./benchmarks
 
 Official adapters included in `adapters/` as independent Go modules:
 
+- **Stdlib Implementations**: [adapters/stdlib](adapters/stdlib) (zero-dependency `cache/memcache`, `session/memstore`, `storage/localfs`, `events/inprocess`, `jobs/{inprocess,sqlqueue}`, `mail/{devmail,smtp}`, `realtime/inprocess`, `schedule/cron`, `template`, and `auth/{mem,defaults,guards,providers}`)
 - **Databases**: [adapters/sqlite](adapters/sqlite) (`modernc.org/sqlite`), [adapters/postgres](adapters/postgres) (`pgx/v5`), [adapters/mysql](adapters/mysql) (`go-sql-driver/mysql`)
 - **HTTP Engine**: [adapters/fasthttp](adapters/fasthttp) (`valyala/fasthttp` high-throughput `core.HTTPDriver` adapter; inbuilt `net/http` is the zero-dep default)
-- **Tokens**: [adapters/jwt](adapters/jwt) (JWT `auth.AuthProvider` & `auth.AccessTokenIssuer` wrapper)
+- **Tokens**: [adapters/jwt](adapters/jwt) (JWT `auth.AuthProvider` & `auth.AccessTokenIssuer` adapter)
 
 ---
 
 ## Examples
 
 - **[examples/todo](examples/todo)**: Minimal SSR CRUD application (SQLite + `schema.Blueprint` Go migrations + `cmd/seed` + `template.Engine` pages, layout-only CSS, no auth/cache).
-- **[examples/ecommerce](examples/ecommerce)**: Full SSR storefront (SQLite + `auth/providers/session` + `guards/bruteforce` + `cache/memcache` + `storage/localfs` disk uploads + layout-only CSS).
+- **[examples/ecommerce](examples/ecommerce)**: Full SSR storefront (SQLite + `adapters/stdlib/auth/providers/session` + `adapters/stdlib/auth/guards/bruteforce` + `adapters/stdlib/cache/memcache` + `adapters/stdlib/storage/localfs` disk uploads + layout-only CSS).
 - **[examples/chat](examples/chat)**: Realtime chat rooms (`framework/realtime` SSE + password-protected random rooms + Bun/React frontend with layout-only CSS).
 
 Frontend (`examples/chat/frontend`) and Docusaurus docs (`website/`) use **Bun only** (`bun install && bun run build`).

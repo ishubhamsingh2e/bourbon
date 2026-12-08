@@ -1,11 +1,12 @@
 'use client';
 
 import { useId, useMemo, useState } from 'react';
-import { FileCode2, FolderTree, Terminal } from 'lucide-react';
+import { RiFileCodeLine, RiFolderLine, RiTerminalLine } from '@remixicon/react';
 import { clsx } from 'clsx';
 import { CopyButton } from '@/components/copy-button';
+import { GlassOverlay } from '@/components/glass-overlay';
+import { ShikiCode } from '@/components/shiki-code';
 
-type Mode = 'new' | 'init';
 type Profile = 'api' | 'fullstack' | 'web' | 'worker';
 type Structure = 'feature' | 'layered' | 'hexagonal' | 'minimal';
 type Database = 'sqlite' | 'postgres' | 'mysql' | 'none';
@@ -45,8 +46,6 @@ function buildDirectoryTree(
     case 'feature':
       lines.push(
         '└── internal/',
-        '    ├── platform/',
-        '    │   └── container.go',
         '    └── modules/',
         '        ├── system/',
         '        │   └── routes.go',
@@ -190,7 +189,6 @@ function ToggleSwitch({ id, label, checked, onChange }: ToggleSwitchProps) {
 
 export function WorkspaceConfigurator() {
   const baseId = useId();
-  const [mode, setMode] = useState<Mode>('new');
   const [projectName, setProjectName] = useState('orders-api');
   const [modulePath, setModulePath] = useState('github.com/acme/orders-api');
   const [profile, setProfile] = useState<Profile>('api');
@@ -199,71 +197,42 @@ export function WorkspaceConfigurator() {
   const [cache, setCache] = useState<Cache>('memory');
   const [auth, setAuth] = useState<Auth>('jwt');
   const [workspace, setWorkspace] = useState(true);
-  const [includeInstall, setIncludeInstall] = useState(true);
-  const [includeRun, setIncludeRun] = useState(true);
   const [activeTab, setActiveTab] = useState<PreviewTab>('command');
 
   const safeName = useMemo(() => sanitizeSlug(projectName), [projectName]);
   const effectiveModule = modulePath.trim() || safeName;
 
   const command = useMemo(() => {
-    const lines: string[] = [];
-    if (includeInstall) {
-      lines.push('go install github.com/ishubhamsingh2e/bourbon/cli@latest');
+    const flags = [
+      `--profile=${profile}`,
+      `--structure=${structure}`,
+      `--db=${db}`,
+      `--cache=${cache}`,
+      `--auth=${auth}`,
+    ];
+    if (effectiveModule !== safeName) {
+      flags.push(`--module=${effectiveModule}`);
     }
-
-    if (mode === 'new') {
-      const flags = [
-        `--profile=${profile}`,
-        `--structure=${structure}`,
-        `--db=${db}`,
-        `--cache=${cache}`,
-        `--auth=${auth}`,
-      ];
-      if (effectiveModule !== safeName) {
-        flags.push(`--module=${effectiveModule}`);
-      }
-      if (workspace) {
-        flags.push('--workspace');
-      }
-      lines.push(`bourbon new ${safeName} ${flags.join(' ')}`);
-      if (includeRun) {
-        lines.push(`cd ${safeName}`);
-        if (db !== 'none') {
-          lines.push('bourbon db migrate');
-        }
-        lines.push('bourbon app dev');
-      }
-    } else {
-      const flags = [`--structure=${structure}`];
-      if (workspace) {
-        flags.push('--workspace');
-      }
-      lines.push(`bourbon init ${flags.join(' ')}`);
-      if (includeRun) {
-        lines.push('bourbon project info');
-        lines.push('bourbon app dev');
-      }
+    if (workspace) {
+      flags.push('--workspace');
     }
-
-    return lines.join('\n');
-  }, [auth, cache, db, effectiveModule, includeInstall, includeRun, mode, profile, safeName, structure, workspace]);
+    return `bourbon new ${safeName} ${flags.join(' ')}`;
+  }, [auth, cache, db, effectiveModule, profile, safeName, structure, workspace]);
 
   const manifestYaml = useMemo(() => {
     const srcDir = SOURCE_DIR_BY_STRUCTURE[structure];
-    const extra = mode === 'init' ? `\n  entrypoint: ./cmd/api` : '';
     return `version: "1"
 
 project:
   name: ${safeName}
   profile: ${profile}
   structure: ${structure}
-  go_module: ${effectiveModule}${extra}
+  go_module: ${effectiveModule}
 
 paths:
   source_dir: ${srcDir}
   migrations_dir: db/migrations`;
-  }, [effectiveModule, mode, profile, safeName, structure]);
+  }, [effectiveModule, profile, safeName, structure]);
 
   const envAndWork = useMemo(() => {
     const snake = safeName.replace(/-/g, '_');
@@ -316,58 +285,30 @@ paths:
 
   return (
     <div className="not-prose flex flex-col gap-6 border-t border-b border-border py-6">
-      {/* Row 1: Workflow + Project Inputs */}
-      <div className="flex flex-wrap items-end justify-between gap-6">
-        <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className="p-0 text-xs font-semibold text-foreground">Workflow</legend>
-          <div className="flex items-center gap-5">
-            {([
-              { value: 'new', label: 'New Project (bourbon new)' },
-              { value: 'init', label: 'Existing Repo (bourbon init)' },
-            ] as const).map((item) => (
-              <label key={item.value} className="inline-flex cursor-pointer items-center gap-2 text-xs">
-                <input
-                  type="radio"
-                  name={`${baseId}-mode`}
-                  value={item.value}
-                  checked={mode === item.value}
-                  onChange={() => setMode(item.value)}
-                  className="size-3.5 cursor-pointer"
-                />
-                <span className={mode === item.value ? 'font-semibold text-foreground' : 'text-muted-foreground'}>
-                  {item.label}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        {mode === 'new' ? (
-          <div className="flex flex-wrap items-center gap-4">
-            <label htmlFor={`${baseId}-name`} className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-muted-foreground">Project directory</span>
-              <input
-                id={`${baseId}-name`}
-                type="text"
-                value={projectName}
-                onChange={(e) => setProjectName(e.target.value)}
-                placeholder="orders-api"
-                className="h-8 w-40 rounded-md border border-input bg-background px-2.5 font-mono text-xs text-foreground placeholder:text-muted-foreground"
-              />
-            </label>
-            <label htmlFor={`${baseId}-mod`} className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-muted-foreground">Go module path</span>
-              <input
-                id={`${baseId}-mod`}
-                type="text"
-                value={modulePath}
-                onChange={(e) => setModulePath(e.target.value)}
-                placeholder="github.com/acme/orders-api"
-                className="h-8 w-60 rounded-md border border-input bg-background px-2.5 font-mono text-xs text-foreground placeholder:text-muted-foreground"
-              />
-            </label>
-          </div>
-        ) : null}
+      {/* Row 1: Project Inputs */}
+      <div className="flex flex-wrap items-center gap-4">
+        <label htmlFor={`${baseId}-name`} className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted-foreground">Project directory</span>
+          <input
+            id={`${baseId}-name`}
+            type="text"
+            value={projectName}
+            onChange={(e) => setProjectName(e.target.value)}
+            placeholder="orders-api"
+            className="h-8 w-40 rounded-md border border-input bg-background px-2.5 font-mono text-xs text-foreground placeholder:text-muted-foreground"
+          />
+        </label>
+        <label htmlFor={`${baseId}-mod`} className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-muted-foreground">Go module path</span>
+          <input
+            id={`${baseId}-mod`}
+            type="text"
+            value={modulePath}
+            onChange={(e) => setModulePath(e.target.value)}
+            placeholder="github.com/acme/orders-api"
+            className="h-8 w-60 rounded-md border border-input bg-background px-2.5 font-mono text-xs text-foreground placeholder:text-muted-foreground"
+          />
+        </label>
       </div>
 
       {/* Row 2: Clean Aligned Radio Columns */}
@@ -385,61 +326,57 @@ paths:
           ]}
         />
 
-        {mode === 'new' ? (
-          <>
-            <RadioColumn
-              legend="Profile"
-              name={`${baseId}-profile`}
-              value={profile}
-              onChange={setProfile}
-              options={[
-                { value: 'api', label: 'api' },
-                { value: 'fullstack', label: 'fullstack' },
-                { value: 'web', label: 'web' },
-                { value: 'worker', label: 'worker' },
-              ]}
-            />
+        <RadioColumn
+          legend="Profile"
+          name={`${baseId}-profile`}
+          value={profile}
+          onChange={setProfile}
+          options={[
+            { value: 'api', label: 'api' },
+            { value: 'fullstack', label: 'fullstack' },
+            { value: 'web', label: 'web' },
+            { value: 'worker', label: 'worker' },
+          ]}
+        />
 
-            <RadioColumn
-              legend="Database"
-              name={`${baseId}-db`}
-              value={db}
-              onChange={setDb}
-              options={[
-                { value: 'sqlite', label: 'sqlite' },
-                { value: 'postgres', label: 'postgres' },
-                { value: 'mysql', label: 'mysql' },
-                { value: 'none', label: 'none' },
-              ]}
-            />
+        <RadioColumn
+          legend="Database"
+          name={`${baseId}-db`}
+          value={db}
+          onChange={setDb}
+          options={[
+            { value: 'sqlite', label: 'sqlite' },
+            { value: 'postgres', label: 'postgres' },
+            { value: 'mysql', label: 'mysql' },
+            { value: 'none', label: 'none' },
+          ]}
+        />
 
-            <RadioColumn
-              legend="Auth"
-              name={`${baseId}-auth`}
-              value={auth}
-              onChange={setAuth}
-              options={[
-                { value: 'jwt', label: 'jwt' },
-                { value: 'session', label: 'session' },
-                { value: 'none', label: 'none' },
-              ]}
-            />
+        <RadioColumn
+          legend="Auth"
+          name={`${baseId}-auth`}
+          value={auth}
+          onChange={setAuth}
+          options={[
+            { value: 'jwt', label: 'jwt' },
+            { value: 'session', label: 'session' },
+            { value: 'none', label: 'none' },
+          ]}
+        />
 
-            <RadioColumn
-              legend="Cache"
-              name={`${baseId}-cache`}
-              value={cache}
-              onChange={setCache}
-              options={[
-                { value: 'memory', label: 'memory' },
-                { value: 'none', label: 'none' },
-              ]}
-            />
-          </>
-        ) : null}
+        <RadioColumn
+          legend="Cache"
+          name={`${baseId}-cache`}
+          value={cache}
+          onChange={setCache}
+          options={[
+            { value: 'memory', label: 'memory' },
+            { value: 'none', label: 'none' },
+          ]}
+        />
       </div>
 
-      {/* Row 3: Toggle & Checkboxes */}
+      {/* Row 3: Workspace Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border/60 pt-4">
         <ToggleSwitch
           id={`${baseId}-workspace`}
@@ -447,42 +384,22 @@ paths:
           checked={workspace}
           onChange={setWorkspace}
         />
-
-        <div className="flex flex-wrap items-center gap-5">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
-            <input
-              type="checkbox"
-              checked={includeInstall}
-              onChange={(e) => setIncludeInstall(e.target.checked)}
-              className="size-3.5 cursor-pointer"
-            />
-            <span>Include CLI install</span>
-          </label>
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground hover:text-foreground">
-            <input
-              type="checkbox"
-              checked={includeRun}
-              onChange={(e) => setIncludeRun(e.target.checked)}
-              className="size-3.5 cursor-pointer"
-            />
-            <span>Include migrate &amp; dev</span>
-          </label>
-        </div>
       </div>
 
       {/* Row 4: Connected Tabbed Code Output */}
-      <div className="overflow-hidden rounded-lg border border-border">
-        <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3">
+      <div className="relative overflow-hidden rounded-2xl border border-zinc-950/15 bg-zinc-950/88 text-zinc-100 shadow-[0_20px_48px_-24px_rgba(0,0,0,0.55),inset_0_1px_0_0_rgba(255,255,255,0.1)] backdrop-blur-xl dark:border-white/10 dark:bg-zinc-900/65">
+        <GlassOverlay variant="dark" />
+        <div className="relative z-[1] flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.03] px-3">
           <div
             role="tablist"
             aria-label="Generated output files"
             className="flex items-center gap-1 overflow-x-auto"
           >
             {([
-              { id: 'command', label: 'Setup Command', Icon: Terminal },
-              { id: 'manifest', label: 'bourbon.yaml', Icon: FileCode2 },
-              { id: 'tree', label: 'Directory Tree', Icon: FolderTree },
-              { id: 'env', label: 'go.work & .env', Icon: FileCode2 },
+              { id: 'command', label: 'Setup Command', Icon: RiTerminalLine },
+              { id: 'manifest', label: 'bourbon.yaml', Icon: RiFileCodeLine },
+              { id: 'tree', label: 'Directory Tree', Icon: RiFolderLine },
+              { id: 'env', label: 'go.work & .env', Icon: RiFileCodeLine },
             ] as const).map(({ id, label, Icon }) => {
               const active = activeTab === id;
               return (
@@ -496,8 +413,8 @@ paths:
                   className={clsx(
                     'relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors',
                     active
-                      ? 'border-amber-600 text-foreground dark:border-amber-400'
-                      : 'border-transparent text-muted-foreground hover:text-foreground',
+                      ? 'border-amber-400 text-zinc-100'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200',
                   )}
                 >
                   <Icon className="size-3.5" aria-hidden="true" />
@@ -510,23 +427,24 @@ paths:
           <CopyButton
             text={previewMap[activeTab].content}
             label={previewMap[activeTab].copyLabel}
-            showLabel
+            className="rounded-lg border-0 bg-transparent text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100"
           />
         </div>
 
         <div
           role="tabpanel"
           aria-labelledby={`${baseId}-tab-${activeTab}`}
-          className="bg-zinc-950"
+          className="relative z-[1] bg-transparent"
         >
-          <pre
+          <ShikiCode
+            code={previewMap[activeTab].content}
+            lang={activeTab === 'command' ? 'bash' : 'go'}
             className={clsx(
-              'm-0 p-4 font-mono text-xs leading-relaxed text-zinc-100',
-              activeTab === 'command' ? 'whitespace-pre-wrap break-words' : 'overflow-x-auto',
+              'text-xs leading-relaxed',
+              activeTab === 'command' &&
+                '[&>pre]:whitespace-pre-wrap [&>pre]:break-words [&>pre>code]:w-full',
             )}
-          >
-            <code>{previewMap[activeTab].content}</code>
-          </pre>
+          />
         </div>
       </div>
     </div>

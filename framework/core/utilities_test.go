@@ -2,18 +2,31 @@ package core_test
 
 import (
 	"bytes"
+	"fmt"
+	"html"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
-	"github.com/ishubhamsingh2e/bourbon/framework/template"
 )
+
+type stubRenderer struct{}
+
+func (stubRenderer) HasTemplate(name string) bool { return name == "pages/article.html" }
+func (stubRenderer) Render(w io.Writer, _ string, data any) error {
+	a := data.(xmlArticle)
+	_, err := fmt.Fprintf(w, "<html><body><h1>%s</h1></body></html>", html.EscapeString(a.Title))
+	return err
+}
+func (stubRenderer) RenderWithLayout(w io.Writer, _, name string, data any) error {
+	return (stubRenderer{}).Render(w, name, data)
+}
 
 type bindDemoReq struct {
 	ID      int           `path:"id"`
@@ -40,7 +53,7 @@ type xmlArticle struct {
 func TestBindInputMultipartAndAccessors(t *testing.T) {
 	uploadDir := t.TempDir()
 	app := core.New(core.WithTrustedProxies("192.0.2.0/24"))
-	app.Router().Post("/orgs/{id}/items", func(c *core.Context) error {
+	app.Router().Handle("/orgs/{id}/items", func(c *core.Context) error {
 		var in bindDemoReq
 		if err := c.BindInput(&in); err != nil {
 			return err
@@ -77,7 +90,7 @@ func TestBindInputMultipartAndAccessors(t *testing.T) {
 		}
 	}
 
-	app.Router().Post("/upload", func(c *core.Context) error {
+	app.Router().Handle("/upload", func(c *core.Context) error {
 		fh, err := c.FormFile("file")
 		if err != nil {
 			return err
@@ -108,18 +121,9 @@ func TestBindInputMultipartAndAccessors(t *testing.T) {
 }
 
 func TestRespondContentNegotiationAndAutoHeaders(t *testing.T) {
-	views := template.New(fstest.MapFS{
-		"layouts/base.html": &fstest.MapFile{
-			Data: []byte(`<html><body>{{content}}</body></html>`),
-		},
-		"pages/article.html": &fstest.MapFile{
-			Data: []byte("{{extends \"layouts/base.html\"}}\n<h1>{{.Title}}</h1>"),
-		},
-	}, "", false)
+	app := core.New(core.WithRenderer(stubRenderer{}))
 
-	app := core.New(core.WithRenderer(views))
-
-	app.Router().Get("/articles/1", func(c *core.Context) error {
+	app.Router().Handle("/articles/1", func(c *core.Context) error {
 		return c.Respond(http.StatusOK, xmlArticle{ID: "1", Title: "Hello <World>"}, "pages/article.html")
 	})
 

@@ -5,6 +5,7 @@ import (
 	stdctx "context"
 	"net/http"
 	"sync"
+	"time"
 )
 
 // Context wraps a Transport with Bourbon HTTP helpers.
@@ -17,6 +18,7 @@ type Context struct {
 	mu           sync.RWMutex
 	params       map[string]string
 	store        map[string]any
+	sharedView   map[string]any
 }
 
 // NewContext initializes a Context backed by Go's inbuilt net/http Transport.
@@ -33,6 +35,44 @@ func NewTransportContext(t Transport) *Context {
 	}
 }
 
+// CloneWithTransport creates a child Context bound to t and ctx while preserving app, params, and store metadata.
+func (c *Context) CloneWithTransport(t Transport, ctx stdctx.Context) *Context {
+	if c == nil {
+		child := NewTransportContext(t)
+		child.Ctx = ctx
+		return child
+	}
+	child := &Context{
+		transport:    t,
+		Ctx:          ctx,
+		app:          c.app,
+		maxBodyBytes: c.maxBodyBytes,
+	}
+	c.mu.RLock()
+	if len(c.params) > 0 {
+		child.params = make(map[string]string, len(c.params))
+		for k, v := range c.params {
+			child.params[k] = v
+		}
+	}
+	if len(c.store) > 0 {
+		child.store = make(map[string]any, len(c.store))
+		for k, v := range c.store {
+			child.store[k] = v
+		}
+	}
+	c.mu.RUnlock()
+	return child
+}
+
+// RoutePattern returns the matched route pattern for the current request, or "".
+func (c *Context) RoutePattern() string {
+	if c == nil {
+		return ""
+	}
+	return RoutePatternFromTransport(c.transport)
+}
+
 func (c *Context) reset(t Transport, maxBodyBytes int64) {
 	c.transport = t
 	c.Ctx = nil
@@ -46,6 +86,22 @@ func (c *Context) reset(t Transport, maxBodyBytes int64) {
 	if len(c.store) > 0 {
 		clear(c.store)
 	}
+	if len(c.sharedView) > 0 {
+		clear(c.sharedView)
+	}
+}
+
+// ShareView attaches a request-scoped key-value pair merged into template data on Context.View and Context.ViewLayout.
+func (c *Context) ShareView(key string, val any) {
+	if key == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.sharedView == nil {
+		c.sharedView = make(map[string]any)
+	}
+	c.sharedView[key] = val
+	c.mu.Unlock()
 }
 
 // Transport returns the underlying HTTP Transport (inbuilt net/http by default, or an HTTP adapter).
@@ -67,6 +123,35 @@ func (c *Context) Context() stdctx.Context {
 // WithContext updates the request-scoped context.Context on Context.
 func (c *Context) WithContext(ctx stdctx.Context) {
 	c.Ctx = ctx
+}
+
+// Deadline implements context.Context.
+func (c *Context) Deadline() (time.Time, bool) {
+	return c.Context().Deadline()
+}
+
+// Done implements context.Context.
+func (c *Context) Done() <-chan struct{} {
+	return c.Context().Done()
+}
+
+// Err implements context.Context.
+func (c *Context) Err() error {
+	return c.Context().Err()
+}
+
+// Value implements context.Context.
+func (c *Context) Value(key any) any {
+	if _, ok := key.(appCtxKey); ok && c.app != nil {
+		return c.app
+	}
+	return c.Context().Value(key)
+}
+
+// Background runs fn in a detached goroutine tracked by the application for graceful shutdown.
+// When called inside an active database transaction, execution begins only after commit.
+func (c *Context) Background(fn func(stdctx.Context) error) {
+	Background(c, fn)
 }
 
 // Path returns the incoming request URL path.

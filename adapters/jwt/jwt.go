@@ -3,7 +3,7 @@ package jwt
 
 import (
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
-	stdjwt "github.com/ishubhamsingh2e/bourbon/framework/auth/providers/jwt"
+	stdjwt "github.com/ishubhamsingh2e/bourbon/adapters/stdlib/auth/providers/jwt"
 )
 
 // TokenProvider wraps framework/auth/providers/jwt.Provider for Bourbon adapter consumers.

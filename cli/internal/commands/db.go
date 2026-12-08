@@ -158,6 +158,6 @@ func runCreateMigration(cmd *cobra.Command, name, dirOverride string) error {
 	return nil
 }
 
-func runDryRunMigrations(cmd *cobra.Command, _ string) error {
-	return runProjectMigrate(cmd, "dryrun")
+func runDryRunMigrations(cmd *cobra.Command, dirOverride string) error {
+	return runProjectMigrateWithDir(cmd, "dryrun", dirOverride)
 }

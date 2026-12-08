@@ -5,24 +5,38 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
-	"github.com/ishubhamsingh2e/bourbon/framework/auth/providers/jwt"
 	authhttp "github.com/ishubhamsingh2e/bourbon/framework/auth/transport/http"
 )
 
+type stubAuthProvider struct {
+	tokens map[string]auth.Principal
+}
+
+func (s *stubAuthProvider) Name() string               { return "bearer" }
+func (s *stubAuthProvider) Supports(scheme string) bool { return scheme == "bearer" }
+func (s *stubAuthProvider) Verify(_ context.Context, cred auth.Credential) (auth.Principal, error) {
+	p, ok := s.tokens[cred.Raw]
+	if !ok {
+		return auth.Principal{}, auth.ErrUnauthenticated
+	}
+	return p, nil
+}
+
 func TestStdHTTPTransportAuthAndTrustedProxy(t *testing.T) {
-	ctx := context.Background()
-	jwtProv := jwt.NewHMAC([]byte("0123456789abcdef0123456789abcdef"))
-	mgr := auth.NewManager(auth.WithProvider(jwtProv))
+	tokNoMFA := "no-mfa-tok"
+	tokMFA := "mfa-tok"
+	mgr := auth.NewManager(auth.WithProvider(&stubAuthProvider{
+		tokens: map[string]auth.Principal{
+			tokNoMFA: {ID: "u1", Roles: []string{"editor"}, AMR: []string{"pwd"}},
+			tokMFA:   {ID: "u1", Roles: []string{"editor"}, AMR: []string{"pwd", "mfa"}},
+		},
+	}))
 	authz := auth.NewAuthorizer(auth.WithStaticRole(auth.Role{
 		Name:        "editor",
 		Permissions: []auth.Permission{"posts:*"},
 	}))
-
-	tokNoMFA, _ := jwtProv.IssueAccessToken(ctx, auth.Principal{ID: "u1", Roles: []string{"editor"}, AMR: []string{"pwd"}}, time.Minute)
-	tokMFA, _ := jwtProv.IssueAccessToken(ctx, auth.Principal{ID: "u1", Roles: []string{"editor"}, AMR: []string{"pwd", "mfa"}}, time.Minute)
 
 	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cc, _ := auth.ClientContextFromContext(r.Context())

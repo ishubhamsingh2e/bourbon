@@ -87,23 +87,6 @@ func Defaults(logger *slog.Logger, opts ...DefaultsOptions) []CoreMiddleware {
 	return stack
 }
 
-// AdaptHTTP wraps a standard net/http middleware into a Bourbon CoreMiddleware.
-func AdaptHTTP(mw func(http.Handler) http.Handler) CoreMiddleware {
-	return func(next core.HandlerFunc) core.HandlerFunc {
-		return func(c *core.Context) error {
-			var handlerErr error
-			h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				c.WithContext(r.Context())
-				handlerErr = next(c)
-			}))
-			if err := core.WrapHTTP(h)(c); err != nil {
-				return err
-			}
-			return handlerErr
-		}
-	}
-}
-
 // WithDB attaches a database.DB handle to each request context for database.From(ctx) / repository lookups.
 func WithDB(db database.DB) CoreMiddleware {
 	return func(next core.HandlerFunc) core.HandlerFunc {
@@ -125,8 +108,7 @@ func Timeout(duration time.Duration) CoreMiddleware {
 			defer cancel()
 
 			tt := &timeoutTransport{inner: c.Transport()}
-			child := core.NewTransportContext(tt)
-			child.WithContext(ctx)
+			child := c.CloneWithTransport(tt, ctx)
 
 			errCh := make(chan error, 1)
 			go func() {
@@ -255,14 +237,16 @@ func (t *timeoutTransport) SetUserValue(key, val any) {
 	t.inner.SetUserValue(key, val)
 }
 
+func resolveLogger(logger ...*slog.Logger) *slog.Logger {
+	if len(logger) > 0 && logger[0] != nil {
+		return logger[0]
+	}
+	return slog.Default()
+}
+
 // Recovery returns a middleware that recovers from panics, logs stack traces, and returns a 500 error.
 func Recovery(logger ...*slog.Logger) CoreMiddleware {
-	var l *slog.Logger
-	if len(logger) > 0 && logger[0] != nil {
-		l = logger[0]
-	} else {
-		l = slog.Default()
-	}
+	l := resolveLogger(logger...)
 
 	return func(next core.HandlerFunc) core.HandlerFunc {
 		return func(c *core.Context) (err error) {
@@ -292,12 +276,7 @@ func Recovery(logger ...*slog.Logger) CoreMiddleware {
 
 // Logger emits structured log events for incoming HTTP requests.
 func Logger(logger ...*slog.Logger) CoreMiddleware {
-	var l *slog.Logger
-	if len(logger) > 0 && logger[0] != nil {
-		l = logger[0]
-	} else {
-		l = slog.Default()
-	}
+	l := resolveLogger(logger...)
 
 	return func(next core.HandlerFunc) core.HandlerFunc {
 		return func(c *core.Context) error {
@@ -326,10 +305,7 @@ func Logger(logger ...*slog.Logger) CoreMiddleware {
 // HeaderXRequestID is the HTTP header key used for request correlation.
 const HeaderXRequestID = "X-Request-ID"
 
-type reqIDContextKey struct{}
-
 var (
-	requestIDKey = reqIDContextKey{}
 	reqIDPrefix  = initRequestIDPrefix()
 	reqIDCounter atomic.Uint64
 )
@@ -340,17 +316,6 @@ func initRequestIDPrefix() string {
 		return "0000000000000000-"
 	}
 	return hex.EncodeToString(b[:]) + "-"
-}
-
-// GetReqID returns a request ID from the given context if one exists.
-func GetReqID(ctx context.Context) string {
-	if ctx == nil {
-		return ""
-	}
-	if reqID, ok := ctx.Value(requestIDKey).(string); ok {
-		return reqID
-	}
-	return ""
 }
 
 func generateRequestID() string {
@@ -371,7 +336,6 @@ func RequestID() CoreMiddleware {
 			}
 
 			c.SetHeader(HeaderXRequestID, reqID)
-			c.WithContext(context.WithValue(c.Context(), requestIDKey, reqID))
 			return next(c)
 		}
 	}

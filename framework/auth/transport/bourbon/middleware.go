@@ -176,13 +176,8 @@ func RequireAnyRole(roles ...string) core.MiddlewareFunc[core.HandlerFunc] {
 	}
 }
 
-// RequirePermission enforces all specified permissions via authorizer.
+// RequirePermission enforces that the Principal holds all specified permissions.
 func RequirePermission(authorizer auth.Authorizer, permissions ...auth.Permission) core.MiddlewareFunc[core.HandlerFunc] {
-	return RequireAllPermissions(authorizer, permissions...)
-}
-
-// RequireAllPermissions enforces that the Principal holds all specified permissions.
-func RequireAllPermissions(authorizer auth.Authorizer, permissions ...auth.Permission) core.MiddlewareFunc[core.HandlerFunc] {
 	return func(next core.HandlerFunc) core.HandlerFunc {
 		return func(c *core.Context) error {
 			p, ok := auth.PrincipalFromContext(c.Context())

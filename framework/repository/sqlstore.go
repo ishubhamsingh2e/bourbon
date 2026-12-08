@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/database"
 	"github.com/ishubhamsingh2e/bourbon/framework/database/dialect"
@@ -35,14 +36,7 @@ func NewSQLStore[T any, ID any](db database.DB, d dialect.Dialect) (*SQLStore[T,
 	}
 
 	if d == nil {
-		if provider, ok := db.(interface{ DriverName() string }); ok {
-			if resolved, err := dialect.Get(provider.DriverName()); err == nil {
-				d = resolved
-			}
-		}
-		if d == nil {
-			d = &dialect.SQLiteDialect{}
-		}
+		d = resolveDialect(context.Background(), db, nil)
 	}
 
 	cols := make([]string, len(meta.Fields))
@@ -124,18 +118,6 @@ func (s *SQLStore[T, ID]) Query() *Builder[T] {
 	}
 }
 
-// Patch updates only the specified columns on the record matching id.
-func (s *SQLStore[T, ID]) Patch(ctx context.Context, id ID, values map[string]any) error {
-	updated, err := s.Query().WhereEq(s.meta.PrimaryCol, id).Update(ctx, values)
-	if err != nil {
-		return err
-	}
-	if updated == 0 {
-		return database.ErrNotFound
-	}
-	return nil
-}
-
 func (s *SQLStore[T, ID]) quotedSelectColumns() string {
 	q := make([]string, len(s.columns))
 	for i, c := range s.columns {
@@ -145,22 +127,11 @@ func (s *SQLStore[T, ID]) quotedSelectColumns() string {
 }
 
 func (s *SQLStore[T, ID]) FindByID(ctx context.Context, id ID) (*T, error) {
-	query := s.dialect.Rebind(fmt.Sprintf(
-		"SELECT %s FROM %s WHERE %s = ?",
-		s.quotedSelectColumns(),
-		s.dialect.QuoteIdentifier(s.meta.TableName),
-		s.dialect.QuoteIdentifier(s.meta.PrimaryCol),
-	))
-	return database.QueryOne[T](ctx, s.Queryer(ctx), query, id)
+	return s.Query().WhereEq(s.meta.PrimaryCol, id).First(ctx)
 }
 
 func (s *SQLStore[T, ID]) FindAll(ctx context.Context) ([]T, error) {
-	query := fmt.Sprintf(
-		"SELECT %s FROM %s",
-		s.quotedSelectColumns(),
-		s.dialect.QuoteIdentifier(s.meta.TableName),
-	)
-	return database.QueryAll[T](ctx, s.Queryer(ctx), query)
+	return s.Query().Get(ctx)
 }
 
 // Page returns paginated entities sorted by an allowlisted column (defaults to primary key).
@@ -173,13 +144,21 @@ func (s *SQLStore[T, ID]) Page(ctx context.Context, sortBy string, req database.
 		}
 		orderCol = allowed
 	}
-	baseQuery := fmt.Sprintf(
-		"SELECT %s FROM %s ORDER BY %s ASC",
-		s.quotedSelectColumns(),
-		s.dialect.QuoteIdentifier(s.meta.TableName),
-		s.dialect.QuoteIdentifier(orderCol),
-	)
-	return database.QueryPage[T](ctx, s.Queryer(ctx), baseQuery, req)
+	return s.Query().OrderBy(orderCol, "ASC").Page(ctx, req)
+}
+
+func (s *SQLStore[T, ID]) insertFields(rv reflect.Value) ([]model.FieldMeta, []any) {
+	fields := make([]model.FieldMeta, 0, len(s.meta.Fields))
+	args := make([]any, 0, len(s.meta.Fields))
+	for _, f := range s.meta.Fields {
+		fv := rv.FieldByName(f.Name)
+		if f.HasDefault && fv.IsZero() {
+			continue
+		}
+		fields = append(fields, f)
+		args = append(args, fv.Interface())
+	}
+	return fields, args
 }
 
 func (s *SQLStore[T, ID]) Create(ctx context.Context, entity *T) error {
@@ -188,14 +167,16 @@ func (s *SQLStore[T, ID]) Create(ctx context.Context, entity *T) error {
 	}
 
 	rv := reflect.ValueOf(entity).Elem()
-	cols := make([]string, len(s.meta.Fields))
-	placeholders := make([]string, len(s.meta.Fields))
-	args := make([]any, len(s.meta.Fields))
+	fields, args := s.insertFields(rv)
+	if len(fields) == 0 {
+		return errors.New("repository: no insertable fields")
+	}
 
-	for i, f := range s.meta.Fields {
+	cols := make([]string, len(fields))
+	placeholders := make([]string, len(fields))
+	for i, f := range fields {
 		cols[i] = s.dialect.QuoteIdentifier(f.Column)
 		placeholders[i] = "?"
-		args[i] = rv.FieldByName(f.Name).Interface()
 	}
 
 	query := s.dialect.Rebind(fmt.Sprintf(
@@ -203,6 +184,119 @@ func (s *SQLStore[T, ID]) Create(ctx context.Context, entity *T) error {
 		s.dialect.QuoteIdentifier(s.meta.TableName),
 		strings.Join(cols, ", "),
 		strings.Join(placeholders, ", "),
+	))
+	_, err := database.Exec(ctx, s.Execer(ctx), query, args...)
+	return err
+}
+
+// CreateMany batch-inserts entities in a single multi-row INSERT statement.
+func (s *SQLStore[T, ID]) CreateMany(ctx context.Context, entities []T) error {
+	if len(entities) == 0 {
+		return nil
+	}
+	firstRV := reflect.ValueOf(&entities[0]).Elem()
+	fields, _ := s.insertFields(firstRV)
+	if len(fields) == 0 {
+		return errors.New("repository: no insertable fields")
+	}
+
+	cols := make([]string, len(fields))
+	rowPlaceholders := make([]string, len(fields))
+	for i, f := range fields {
+		cols[i] = s.dialect.QuoteIdentifier(f.Column)
+		rowPlaceholders[i] = "?"
+	}
+	tuple := "(" + strings.Join(rowPlaceholders, ", ") + ")"
+
+	tuples := make([]string, len(entities))
+	args := make([]any, 0, len(entities)*len(fields))
+	for i := range entities {
+		tuples[i] = tuple
+		rv := reflect.ValueOf(&entities[i]).Elem()
+		for _, f := range fields {
+			args = append(args, rv.FieldByName(f.Name).Interface())
+		}
+	}
+
+	query := s.dialect.Rebind(fmt.Sprintf(
+		"INSERT INTO %s (%s) VALUES %s",
+		s.dialect.QuoteIdentifier(s.meta.TableName),
+		strings.Join(cols, ", "),
+		strings.Join(tuples, ", "),
+	))
+	_, err := database.Exec(ctx, s.Execer(ctx), query, args...)
+	return err
+}
+
+// Upsert inserts entity or updates updateCols on conflict with conflictCols.
+func (s *SQLStore[T, ID]) Upsert(ctx context.Context, entity *T, conflictCols []string, updateCols ...string) error {
+	if entity == nil {
+		return errors.New("repository: entity cannot be nil")
+	}
+	if len(conflictCols) == 0 {
+		conflictCols = []string{s.meta.PrimaryCol}
+	}
+
+	rv := reflect.ValueOf(entity).Elem()
+	fields, args := s.insertFields(rv)
+	cols := make([]string, len(fields))
+	placeholders := make([]string, len(fields))
+	for i, f := range fields {
+		cols[i] = s.dialect.QuoteIdentifier(f.Column)
+		placeholders[i] = "?"
+	}
+
+	if len(updateCols) == 0 {
+		conflictSet := make(map[string]struct{}, len(conflictCols))
+		for _, cc := range conflictCols {
+			conflictSet[cc] = struct{}{}
+		}
+		for _, f := range fields {
+			if _, isConflict := conflictSet[f.Column]; !isConflict {
+				updateCols = append(updateCols, f.Column)
+			}
+		}
+	}
+
+	var clause string
+	if s.dialect.QuoteIdentifier("x") == "`x`" {
+		// MySQL ON DUPLICATE KEY UPDATE
+		if len(updateCols) == 0 {
+			clause = fmt.Sprintf(" ON DUPLICATE KEY UPDATE %s = %s",
+				s.dialect.QuoteIdentifier(s.meta.PrimaryCol),
+				s.dialect.QuoteIdentifier(s.meta.PrimaryCol),
+			)
+		} else {
+			sets := make([]string, len(updateCols))
+			for i, uc := range updateCols {
+				q := s.dialect.QuoteIdentifier(uc)
+				sets[i] = fmt.Sprintf("%s = VALUES(%s)", q, q)
+			}
+			clause = " ON DUPLICATE KEY UPDATE " + strings.Join(sets, ", ")
+		}
+	} else {
+		qConflict := make([]string, len(conflictCols))
+		for i, cc := range conflictCols {
+			qConflict[i] = s.dialect.QuoteIdentifier(cc)
+		}
+		if len(updateCols) == 0 {
+			clause = fmt.Sprintf(" ON CONFLICT (%s) DO NOTHING", strings.Join(qConflict, ", "))
+		} else {
+			sets := make([]string, len(updateCols))
+			for i, uc := range updateCols {
+				q := s.dialect.QuoteIdentifier(uc)
+				sets[i] = fmt.Sprintf("%s = EXCLUDED.%s", q, q)
+			}
+			clause = fmt.Sprintf(" ON CONFLICT (%s) DO UPDATE SET %s", strings.Join(qConflict, ", "), strings.Join(sets, ", "))
+		}
+	}
+
+	query := s.dialect.Rebind(fmt.Sprintf(
+		"INSERT INTO %s (%s) VALUES (%s)%s",
+		s.dialect.QuoteIdentifier(s.meta.TableName),
+		strings.Join(cols, ", "),
+		strings.Join(placeholders, ", "),
+		clause,
 	))
 	_, err := database.Exec(ctx, s.Execer(ctx), query, args...)
 	return err
@@ -249,6 +343,18 @@ func (s *SQLStore[T, ID]) Update(ctx context.Context, entity *T) error {
 }
 
 func (s *SQLStore[T, ID]) Delete(ctx context.Context, id ID) error {
+	if s.meta.SoftDeleteCol != "" {
+		n, err := s.Query().WhereEq(s.meta.PrimaryCol, id).Update(ctx, map[string]any{
+			s.meta.SoftDeleteCol: time.Now().UTC(),
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return database.ErrNotFound
+		}
+		return nil
+	}
 	query := s.dialect.Rebind(fmt.Sprintf(
 		"DELETE FROM %s WHERE %s = ?",
 		s.dialect.QuoteIdentifier(s.meta.TableName),

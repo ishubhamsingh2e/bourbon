@@ -7,22 +7,22 @@ import (
 	"strings"
 	"time"
 
-	"ecommerce/internal/platform"
-
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/repository"
+	"github.com/ishubhamsingh2e/bourbon/framework/storage"
 	"github.com/ishubhamsingh2e/bourbon/framework/validation"
 )
 
 // AdminHandler handles product catalog administration and localfs image uploads.
 type AdminHandler struct {
-	plat    *platform.Container
 	catalog *CatalogHandler
+	storage storage.Storage
+	auth    *Auth
 }
 
 // NewAdminHandler constructs an AdminHandler.
-func NewAdminHandler(plat *platform.Container, catalog *CatalogHandler) *AdminHandler {
-	return &AdminHandler{plat: plat, catalog: catalog}
+func NewAdminHandler(catalog *CatalogHandler, store storage.Storage, auth *Auth) *AdminHandler {
+	return &AdminHandler{catalog: catalog, storage: store, auth: auth}
 }
 
 var productSchema = validation.New().
@@ -34,14 +34,14 @@ func (h *AdminHandler) Index(c *core.Context) error {
 	if err != nil {
 		return err
 	}
-	data := baseViewData(c, h.plat, "Admin Products - Bourbon Shop")
+	data := baseViewData(c, h.auth, "Admin Products - Bourbon Shop")
 	data["Products"] = products
 	return c.View(http.StatusOK, "admin/index.html", data)
 }
 
 // NewProductPage renders the new product + image upload form.
 func (h *AdminHandler) NewProductPage(c *core.Context) error {
-	return c.View(http.StatusOK, "admin/new_product.html", baseViewData(c, h.plat, "Add Product - Admin"))
+	return c.View(http.StatusOK, "admin/new_product.html", baseViewData(c, h.auth, "Add Product - Admin"))
 }
 
 // CreateProduct validates form inputs, stores an optional uploaded image on local disk via storage/localfs, and busts memcache.
@@ -53,7 +53,7 @@ func (h *AdminHandler) CreateProduct(c *core.Context) error {
 	stock := c.FormInt("stock", 0)
 
 	if err := productSchema.Validate(map[string]any{"name": name}); err != nil || priceCents <= 0 {
-		data := baseViewData(c, h.plat, "Add Product - Admin")
+		data := baseViewData(c, h.auth, "Add Product - Admin")
 		data["Error"] = "Provide a product name (2+ chars) and positive price in cents."
 		return c.View(http.StatusUnprocessableEntity, "admin/new_product.html", data)
 	}
@@ -90,7 +90,7 @@ func (h *AdminHandler) EditProductPage(c *core.Context) error {
 	if err != nil {
 		return err
 	}
-	data := baseViewData(c, h.plat, "Edit "+product.Name)
+	data := baseViewData(c, h.auth, "Edit "+product.Name)
 	data["Product"] = product
 	return c.View(http.StatusOK, "admin/edit_product.html", data)
 }
@@ -110,7 +110,7 @@ func (h *AdminHandler) UpdateProduct(c *core.Context) error {
 	stock := c.FormInt("stock", product.Stock)
 
 	if err := productSchema.Validate(map[string]any{"name": name}); err != nil || priceCents <= 0 {
-		data := baseViewData(c, h.plat, "Edit Product")
+		data := baseViewData(c, h.auth, "Edit Product")
 		data["Error"] = "Provide a product name and positive price in cents."
 		data["Product"] = product
 		return c.View(http.StatusUnprocessableEntity, "admin/edit_product.html", data)
@@ -165,8 +165,8 @@ func (h *AdminHandler) saveUploadedImage(c *core.Context, productID string) (str
 		ext = ".bin"
 	}
 	relPath := fmt.Sprintf("products/%s%s", productID, ext)
-	if err := h.plat.Storage.Put(c.Context(), relPath, f); err != nil {
+	if err := h.storage.Put(c.Context(), relPath, f); err != nil {
 		return "", err
 	}
-	return h.plat.Storage.URL(c.Context(), relPath)
+	return h.storage.URL(c.Context(), relPath)
 }

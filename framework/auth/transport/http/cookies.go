@@ -2,8 +2,9 @@ package http
 
 import (
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/ishubhamsingh2e/bourbon/framework/auth/transport/internal"
 )
 
 // CookieConfig configures session cookie attributes (defaulting to __Host- prefix hardened settings).
@@ -31,19 +32,9 @@ func DefaultCookieConfig(name ...string) CookieConfig {
 
 // SetHostCookie writes a hardened session cookie (enforcing Path=/, HttpOnly=true, Secure=true unless AllowInsecureDev).
 func SetHostCookie(w http.ResponseWriter, value string, cfg CookieConfig) {
-	if cfg.Name == "" {
-		cfg.Name = "__Host-bourbon_session"
-	}
-	path := cfg.Path
-	if path == "" || strings.HasPrefix(cfg.Name, "__Host-") {
-		path = "/"
-	}
-	sameSite := cfg.SameSite
-	if sameSite == 0 {
-		sameSite = http.SameSiteLaxMode
-	}
+	name, path, sameSite := internal.NormalizeCookie(cfg.Name, cfg.Path, cfg.SameSite)
 	http.SetCookie(w, &http.Cookie{
-		Name:     cfg.Name,
+		Name:     name,
 		Value:    value,
 		Path:     path,
 		MaxAge:   int(cfg.MaxAge.Seconds()),
@@ -55,15 +46,9 @@ func SetHostCookie(w http.ResponseWriter, value string, cfg CookieConfig) {
 
 // ClearHostCookie expires the named cookie immediately.
 func ClearHostCookie(w http.ResponseWriter, cfg CookieConfig) {
-	if cfg.Name == "" {
-		cfg.Name = "__Host-bourbon_session"
-	}
-	path := cfg.Path
-	if path == "" || strings.HasPrefix(cfg.Name, "__Host-") {
-		path = "/"
-	}
+	name, path, _ := internal.NormalizeCookie(cfg.Name, cfg.Path, cfg.SameSite)
 	http.SetCookie(w, &http.Cookie{
-		Name:     cfg.Name,
+		Name:     name,
 		Value:    "",
 		Path:     path,
 		MaxAge:   -1,

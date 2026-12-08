@@ -1,6 +1,7 @@
 package core
 
 import (
+	stdctx "context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -494,13 +495,26 @@ func (c *Context) decodeJSONNoValidate(dst any) error {
 	return nil
 }
 
-// Validate executes validation on the destination if it implements Validator or SchemaValidator.
+// Authorizer defines an optional pre-validation authorization hook for request DTOs.
+type Authorizer interface {
+	Authorize(ctx stdctx.Context) error
+}
+
+// Validate executes authorization (if implemented) and validation on the destination.
 func (c *Context) Validate(v any) error {
+	if authz, ok := v.(Authorizer); ok {
+		if err := authz.Authorize(c.Context()); err != nil {
+			return err
+		}
+	}
 	if val, ok := v.(Validator); ok {
 		return val.Validate()
 	}
 	if val, ok := v.(interface{ Validate(v any) error }); ok {
 		return val.Validate(v)
+	}
+	if c != nil && c.app != nil && c.app.structValidator != nil {
+		return c.app.structValidator(v)
 	}
 	return nil
 }

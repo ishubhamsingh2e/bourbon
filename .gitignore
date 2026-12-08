@@ -73,7 +73,6 @@ examples/chat/frontend/node_modules/
 examples/chat/frontend/dist/
 
 # Isolated load benchmark suite outputs & environments
-benchmarks/results/
 benchmarks/.venv/
 benchmarks/runner/target/
 

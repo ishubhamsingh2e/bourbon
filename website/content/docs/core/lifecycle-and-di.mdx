@@ -29,9 +29,33 @@ app := core.New(
 | `core.WithErrorHandler(fn)` | `core.DefaultErrorHandler` | Overrides handler error serialization |
 | `core.WithStandardErrors(log, ...mappings)` | — | Maps errors to RFC 7807 `ProblemDetail` JSON |
 | `core.WithMaxBodyBytes(n)` | `1 MiB` | Enforces max request body bytes (`<= 0` disables) |
-| `core.WithShutdownTimeout(d)` | `10s` | Graceful drain window for HTTP and `Lifecycle` hooks |
+| `core.WithShutdownTimeout(d)` | `10s` | Graceful drain window for HTTP, `Background` tasks, `Ticks`, and `Lifecycle` hooks |
 | `core.WithLifecycle(hooks...)` | Empty | Attaches start/shutdown hooks run around HTTP serving |
 | `core.WithRenderer(r)` | `nil` | Sets default template renderer for `c.View` and `c.Respond` |
+| `core.WithStorage(s)` | `nil` | Attaches default `storage.Storage` for `c.App().Storage()` and `c.StorageFile` |
+| `core.WithSharedView(data)` | `nil` | Merges global key-value pairs into `c.View` and `c.ViewLayout` map payloads |
+| `core.WithTicks(ticks...)` | Empty | Registers non-overlapping process-local periodic `core.Tick` loops |
+| `core.WithBackgroundErrorHandler(fn)` | `slog.Default()` | Handles errors and recovered panics from `Background` tasks and `Ticks` |
+| `core.WithStructValidator(fn)` | `nil` | Fallback struct validator invoked by `c.Bind` / `core.Typed` |
+
+## Explicit Adapter Lifecycle (`core.Closers` & `core.OpenTracked`)
+
+Instead of hiding adapters behind config factories or reflection, Bourbon provides `core.Closers` so you can construct every concrete adapter explicitly in Go code with automatic LIFO cleanup on initialization failure or `App.Shutdown`:
+
+```go
+closers := core.NewClosers()
+defer func() {
+	if err != nil {
+		_ = closers.Close(context.Background())
+	}
+}()
+
+db, err := core.OpenTracked(closers, sqlite.Config{DSN: cfg.DatabaseURL})
+cache, err := core.OpenTracked(closers, memcache.Config{CleanupInterval: time.Minute})
+store, err := core.OpenTracked(closers, localfs.Config{RootDir: cfg.StorageDir, BaseURL: "/storage"})
+```
+
+Any opened resource implementing `Shutdown(context.Context) error` or `Close() error` is automatically closed in reverse order.
 
 ## The `core.Lifecycle` Contract
 

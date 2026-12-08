@@ -15,14 +15,13 @@ import (
 	"ecommerce/config"
 	"ecommerce/db/migrations"
 	"ecommerce/db/seeds"
-	"ecommerce/internal/platform"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/database"
 	"github.com/ishubhamsingh2e/bourbon/framework/database/migrator"
 )
 
-func setupShopApp(t *testing.T) (*core.App, *platform.Container, *config.Settings) {
+func setupShopApp(t *testing.T) (*core.App, *appRuntime, *config.Settings) {
 	t.Helper()
 	tmpDir := t.TempDir()
 	cfg := &config.Settings{
@@ -34,25 +33,21 @@ func setupShopApp(t *testing.T) (*core.App, *platform.Container, *config.Setting
 		SeedOnBoot: true,
 	}
 
-	plat, err := platform.NewContainer(cfg)
-	if err != nil {
-		t.Fatalf("NewContainer failed: %v", err)
-	}
-	t.Cleanup(func() { _ = plat.Shutdown(context.Background()) })
-
-	ctx := database.WithDB(context.Background(), plat.DB)
-	if err := migrator.NewGoRunner(plat.DB, nil, migrations.All()...).Migrate(ctx); err != nil {
-		t.Fatalf("Migrate failed: %v", err)
-	}
-	if err := seeds.SeedStore(ctx, plat.Hasher); err != nil {
-		t.Fatalf("SeedStore failed: %v", err)
-	}
-
-	app, err := buildApp(cfg, plat, slog.Default())
+	rt, err := buildApp(cfg, slog.Default())
 	if err != nil {
 		t.Fatalf("buildApp failed: %v", err)
 	}
-	return app, plat, cfg
+	t.Cleanup(func() { _ = rt.closers.Close(context.Background()) })
+
+	ctx := database.WithDB(context.Background(), rt.db)
+	if err := migrator.NewGoRunner(rt.db, nil, migrations.All()...).Migrate(ctx); err != nil {
+		t.Fatalf("Migrate failed: %v", err)
+	}
+	if err := seeds.SeedStore(ctx, rt.auth.Hasher); err != nil {
+		t.Fatalf("SeedStore failed: %v", err)
+	}
+
+	return rt.app, rt, cfg
 }
 
 func execShopReq(app *core.App, method, target string, body []byte, contentType string, cookies ...*http.Cookie) *httptest.ResponseRecorder {

@@ -4,7 +4,15 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { ECElementEvent, EChartsOption } from 'echarts';
 import { useTheme } from 'fumadocs-ui/provider/base';
-import { Activity, ArrowUpRight, Cpu, Gauge, MemoryStick, Timer } from 'lucide-react';
+import {
+  RiArrowRightUpLine,
+  RiCpuLine,
+  RiDashboard3Line,
+  RiHardDrive2Line,
+  RiPulseLine,
+  RiTimerLine,
+  type RemixiconComponentType,
+} from '@remixicon/react';
 import { clsx } from 'clsx';
 import { EChart } from '@/components/echart';
 import {
@@ -29,41 +37,41 @@ const METRICS: {
   unit: string;
   higherIsBetter: boolean;
   description: string;
-  Icon: typeof Gauge;
+  Icon: RemixiconComponentType;
 }[] = [
-  {
-    id: 'rps',
-    label: 'Throughput',
-    unit: 'req/s',
-    higherIsBetter: true,
-    description: 'Sustained HTTP/1.1 requests per second (higher is better)',
-    Icon: Gauge,
-  },
-  {
-    id: 'p50Ms',
-    label: 'p50 Latency',
-    unit: 'ms',
-    higherIsBetter: false,
-    description: 'Median response time at selected concurrency (lower is better)',
-    Icon: Timer,
-  },
-  {
-    id: 'p95Ms',
-    label: 'p95 Latency',
-    unit: 'ms',
-    higherIsBetter: false,
-    description: '95th percentile tail latency (lower is better)',
-    Icon: Timer,
-  },
-  {
-    id: 'peakMemMb',
-    label: 'Memory (RSS)',
-    unit: 'MB',
-    higherIsBetter: false,
-    description: 'Peak container memory footprint during stage (lower is better)',
-    Icon: MemoryStick,
-  },
-];
+    {
+      id: 'rps',
+      label: 'Throughput',
+      unit: 'req/s',
+      higherIsBetter: true,
+      description: 'Sustained HTTP/1.1 requests per second (higher is better)',
+      Icon: RiDashboard3Line,
+    },
+    {
+      id: 'p50Ms',
+      label: 'p50 Latency',
+      unit: 'ms',
+      higherIsBetter: false,
+      description: 'Median response time at selected concurrency (lower is better)',
+      Icon: RiTimerLine,
+    },
+    {
+      id: 'p95Ms',
+      label: 'p95 Latency',
+      unit: 'ms',
+      higherIsBetter: false,
+      description: '95th percentile tail latency (lower is better)',
+      Icon: RiTimerLine,
+    },
+    {
+      id: 'peakMemMb',
+      label: 'Memory (RSS)',
+      unit: 'MB',
+      higherIsBetter: false,
+      description: 'Peak container memory footprint during stage (lower is better)',
+      Icon: RiHardDrive2Line,
+    },
+  ];
 
 const SERIES_METRICS: { id: SeriesMetricKey; label: string; unit: string }[] = [
   { id: 'rps', label: 'Live RPS', unit: 'req/s' },
@@ -91,7 +99,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
   const [seriesMetric, setSeriesMetric] = useState<SeriesMetricKey>('rps');
   const [selectedVus, setSelectedVus] = useState<number>(50);
   const [family, setFamily] = useState<FamilyFilter>('all');
-  const [selectedSeriesId, setSelectedSeriesId] = useState<string>('bourbon');
+  const [selectedSeriesId, setSelectedSeriesId] = useState<string>('bourbon-fasthttp');
   const { resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -134,7 +142,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
     const ordered = [...rows].reverse();
     const categories = ordered.map((r) => `${r.fw.label}`);
     const data = ordered.map((r) => {
-      const isBourbon = r.fw.id === 'bourbon';
+      const isBourbon = r.fw.id === 'bourbon' || r.fw.id === 'bourbon-fasthttp';
       const isFocused = variant === 'full' && r.fw.id === selectedSeriesId;
       return {
         value: r.value,
@@ -262,7 +270,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
       fw.timeseries.forEach((pt) => {
         bySec.set(Math.max(1, Math.round(pt.tSec)), pt);
       });
-      const isHighlighted = fw.id === selectedSeriesId || fw.id === 'bourbon';
+      const isHighlighted = fw.id === selectedSeriesId || fw.id === 'bourbon' || fw.id === 'bourbon-fasthttp';
       return {
         name: fw.label,
         type: 'line' as const,
@@ -283,7 +291,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
     const selectedMap: Record<string, boolean> = {};
     visibleFws.forEach((fw) => {
       selectedMap[fw.label] =
-        fw.id === 'bourbon' ||
+        fw.id === 'bourbon' || fw.id === 'bourbon-fasthttp' ||
         fw.id === 'fiber' ||
         fw.id === 'gin' ||
         fw.id === 'axum' ||
@@ -363,7 +371,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
     [selectedSeriesId],
   );
 
-  const bourbonRow = rows.find((r) => r.fw.id === 'bourbon');
+  const bourbonRow = rows.find((r) => r.fw.id === 'bourbon-fasthttp') ?? rows.find((r) => r.fw.id === 'bourbon');
   const expressRow = rows.find((r) => r.fw.id === 'express');
 
   function handleBarClick(params: ECElementEvent) {
@@ -379,7 +387,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
         <div className="flex flex-col gap-4 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
-              <Cpu className="size-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              <RiCpuLine className="size-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               <h3 className="text-sm font-semibold tracking-tight text-foreground">
                 Isolated Container Swarm Benchmark ({BENCHMARK_ENV.cpuLimit}, {BENCHMARK_ENV.memoryLimit})
               </h3>
@@ -398,7 +406,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
               className="inline-flex w-fit items-center gap-1 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground no-underline transition-colors hover:bg-muted"
             >
               <span>Full telemetry</span>
-              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              <RiArrowRightUpLine className="size-3.5" aria-hidden="true" />
             </Link>
           ) : null}
         </div>
@@ -492,7 +500,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
           {bourbonRow && expressRow ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
               <span>
-                At <strong className="font-mono text-foreground">{selectedVus} VUs</strong>: Bourbon delivers{' '}
+                At <strong className="font-mono text-foreground">{selectedVus} VUs</strong>: {bourbonRow.fw.label} delivers{' '}
                 <strong className="font-mono text-foreground">{bourbonRow.stage.rps.toLocaleString('en-US')} RPS</strong>{' '}
                 at <strong className="font-mono text-foreground">{bourbonRow.stage.p50Ms.toFixed(2)} ms</strong> p50 and{' '}
                 <strong className="font-mono text-foreground">{bourbonRow.stage.peakMemMb.toFixed(1)} MB</strong> RAM (
@@ -509,7 +517,7 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
           <section className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Activity className="size-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <RiPulseLine className="size-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                 <div>
                   <h4 className="text-sm font-semibold text-foreground">
                     1-Second Telemetry Replay (50 → 1,500 VUs)
@@ -576,8 +584,8 @@ export function BenchmarkExplorer({ variant = 'full' }: BenchmarkExplorerProps) 
                       onClick={() => setSelectedSeriesId(fw.id)}
                       className={clsx(
                         'cursor-pointer transition-colors hover:bg-muted/30',
-                        fw.id === 'bourbon' && 'bg-amber-500/[0.06]',
-                        fw.id === selectedSeriesId && fw.id !== 'bourbon' && 'bg-muted/40',
+                        (fw.id === 'bourbon' || fw.id === 'bourbon-fasthttp') && 'bg-amber-500/6',
+                        fw.id === selectedSeriesId && fw.id !== 'bourbon' && fw.id !== 'bourbon-fasthttp' && 'bg-muted/40',
                       )}
                     >
                       <td className="px-4 py-2.5 font-sans font-medium text-foreground">

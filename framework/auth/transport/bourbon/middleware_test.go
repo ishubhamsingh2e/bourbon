@@ -4,27 +4,42 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
-	"github.com/ishubhamsingh2e/bourbon/framework/auth/providers/jwt"
 	authbourbon "github.com/ishubhamsingh2e/bourbon/framework/auth/transport/bourbon"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
 )
 
+type stubAuthProvider struct {
+	tokens map[string]auth.Principal
+}
+
+func (s *stubAuthProvider) Name() string               { return "bearer" }
+func (s *stubAuthProvider) Supports(scheme string) bool { return scheme == "bearer" }
+func (s *stubAuthProvider) Verify(_ context.Context, cred auth.Credential) (auth.Principal, error) {
+	p, ok := s.tokens[cred.Raw]
+	if !ok {
+		return auth.Principal{}, auth.ErrUnauthenticated
+	}
+	return p, nil
+}
+
 func TestBourbonAuthTransportMiddlewares(t *testing.T) {
-	ctx := context.Background()
-	jwtProv := jwt.NewHMAC([]byte("0123456789abcdef0123456789abcdef"))
-	mgr := auth.NewManager(auth.WithProvider(jwtProv))
+	adminTok := "admin-tok"
+	userTok := "user-tok"
+	mgr := auth.NewManager(auth.WithProvider(&stubAuthProvider{
+		tokens: map[string]auth.Principal{
+			adminTok: {ID: "adm_1", Roles: []string{"admin"}, AMR: []string{"pwd", "mfa"}},
+			userTok:  {ID: "usr_1", Roles: []string{"viewer"}, AMR: []string{"pwd"}},
+		},
+	}))
 	authz := auth.NewAuthorizer(auth.WithStaticRole(auth.Role{
 		Name:        "admin",
 		Permissions: []auth.Permission{"billing:*"},
 	}))
-
-	adminTok, _ := jwtProv.IssueAccessToken(ctx, auth.Principal{ID: "adm_1", Roles: []string{"admin"}, AMR: []string{"pwd", "mfa"}}, time.Minute)
-	userTok, _ := jwtProv.IssueAccessToken(ctx, auth.Principal{ID: "usr_1", Roles: []string{"viewer"}, AMR: []string{"pwd"}}, time.Minute)
 
 	app := router.NewApp()
 	app.Router().With(
@@ -32,7 +47,10 @@ func TestBourbonAuthTransportMiddlewares(t *testing.T) {
 		authbourbon.RequireRole("admin"),
 		authbourbon.RequirePermission(authz, "billing:refund"),
 		authbourbon.RequireAMR("mfa"),
-	).Post("/billing/refund", func(c *core.Context) error {
+	).Handle("/billing/refund", func(c *core.Context) error {
+		if strings.ToUpper(c.Method()) != http.MethodPost {
+			return core.NewError(http.StatusMethodNotAllowed, "method not allowed")
+		}
 		p, _ := auth.PrincipalFromContext(c.Context())
 		return c.Text(http.StatusOK, "refunded:"+p.ID)
 	})

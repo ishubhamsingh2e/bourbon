@@ -27,7 +27,8 @@ func newSvc(r repo) *svc    { return &svc{r: r} }
 
 func TestContainerProvideResolveAndInvoke(t *testing.T) {
 	c := di.New()
-	c.Provide(newRepo, newSvc)
+	c.Singleton(newRepo)
+	c.Singleton(newSvc)
 
 	var s *svc
 	if err := c.Resolve(&s); err != nil {

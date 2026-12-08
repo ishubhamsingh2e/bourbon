@@ -43,6 +43,29 @@ if rec.Code != 200 {
 }
 ```
 
+## In-Memory HTTP & Tick Testing (`framework/testing/testutil`)
+
+Use `testutil.NewInMemoryApp(t)` to test handlers without opening any TCP socket (WASI & sandbox safe), and `ta.Tick(name)` to trigger registered `core.Tick` handlers deterministically:
+
+```go
+app := testutil.NewInMemoryApp(t, core.WithTicks(...))
+app.Client().Get("/healthz").AssertStatus(200)
+if err := app.Tick("flush-view-counts"); err != nil {
+	t.Fatal(err)
+}
+```
+
+## Subsystem Fakes (`adapters/stdlib/testing`)
+
+Replace external infrastructure in unit tests with deterministic in-memory fakes:
+
+- `stdtesting.NewFakeClock()` (`Now()`, `Advance(d)`)
+- `stdtesting.NewQueueFake()` (full `jobs.Queue` with `Enqueued` slice)
+- `stdtesting.NewMailFake()` (`Messages()`, `Reset()`)
+- `stdtesting.NewEventFake()` (`Recorded` slice + `Subscribe` / `SubscribeAsync`)
+- `stdtesting.NewStorageFake()` (`storage.Storage` in memory)
+- `stdtesting.NewCacheFake()` (`cache.Cache` in memory)
+
 ## Contract & Adapter Verification
 
 Every storage/database/HTTP/auth adapter (`adapters/sqlite`, `adapters/postgres`, `adapters/mysql`, `adapters/fasthttp`, `adapters/jwt`) can be verified continuously against Bourbon’s shared interface compliance suites in `framework/testing/contracts`.

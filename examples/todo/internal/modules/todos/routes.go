@@ -7,14 +7,13 @@ import (
 
 // RegisterRoutes mounts SSR todo pages and form endpoints onto r.
 func RegisterRoutes(r router.Router[core.HandlerFunc], h *Handler) {
-	r.Get("/", h.Home)
-	r.Get("/todos", h.Index)
-	r.Get("/todos/new", h.NewPage)
-	r.Post("/todos", h.Create)
-	r.Post("/todos/seed", h.Seed)
-	r.Get("/todos/{id}", h.Show)
-	r.Get("/todos/{id}/edit", h.EditPage)
-	r.Post("/todos/{id}/update", h.Update)
-	r.Post("/todos/{id}/toggle", h.Toggle)
-	r.Post("/todos/{id}/delete", h.Delete)
+	r.Handle("/", router.Methods(router.MethodHandlers{Get: h.Home}))
+	r.Handle("/todos", router.Methods(router.MethodHandlers{Get: h.Index, Post: h.Create}))
+	r.Handle("/todos/new", router.Methods(router.MethodHandlers{Get: h.NewPage}))
+	r.Handle("/todos/seed", router.Methods(router.MethodHandlers{Post: h.Seed}))
+	r.Handle("/todos/{id}", router.Methods(router.MethodHandlers{Get: h.Show}))
+	r.Handle("/todos/{id}/edit", router.Methods(router.MethodHandlers{Get: h.EditPage}))
+	r.Handle("/todos/{id}/update", router.Methods(router.MethodHandlers{Post: h.Update}))
+	r.Handle("/todos/{id}/toggle", router.Methods(router.MethodHandlers{Post: h.Toggle}))
+	r.Handle("/todos/{id}/delete", router.Methods(router.MethodHandlers{Post: h.Delete}))
 }

@@ -8,25 +8,25 @@ import (
 
 func TestTypedRouteConstraintsAndFallthrough(t *testing.T) {
 	r := NewHTTP()
-	r.Get("/users/new", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/users/new", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("static:new"))
 	})
-	r.Get("/users/{id:int}", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/users/{id:int}", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("int:" + URLParam(req, "id")))
 	})
-	r.Get("/orders/{id:uuid}", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/orders/{id:uuid}", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("uuid:" + URLParam(req, "id")))
 	})
-	r.Get("/posts/{slug:slug}", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/posts/{slug:slug}", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("slug:" + URLParam(req, "slug")))
 	})
-	r.Get("/prices/{amount:float}", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/prices/{amount:float}", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("float:" + URLParam(req, "amount")))
 	})
-	r.Get("/flags/{active:bool}", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/flags/{active:bool}", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("bool:" + URLParam(req, "active")))
 	})
-	r.Get("/items/{code:[A-Z]{3}-[0-9]{2}}", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/items/{code:[A-Z]{3}-[0-9]{2}}", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("regex:" + URLParam(req, "code")))
 	})
 

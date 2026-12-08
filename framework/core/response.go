@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -91,6 +92,47 @@ func (c *Context) HTML(code int, htmlBody string) error {
 	return err
 }
 
+func (c *Context) mergeViewData(data any) any {
+	var appShared map[string]any
+	if c.app != nil {
+		appShared = c.app.sharedViewData
+	}
+	c.mu.RLock()
+	reqShared := c.sharedView
+	c.mu.RUnlock()
+
+	if len(appShared) == 0 && len(reqShared) == 0 {
+		return data
+	}
+
+	var base map[string]any
+	switch m := data.(type) {
+	case nil:
+		base = make(map[string]any, len(appShared)+len(reqShared))
+	case map[string]any:
+		base = make(map[string]any, len(appShared)+len(reqShared)+len(m))
+		for k, v := range appShared {
+			base[k] = v
+		}
+		for k, v := range reqShared {
+			base[k] = v
+		}
+		for k, v := range m {
+			base[k] = v
+		}
+		return base
+	default:
+		return data
+	}
+	for k, v := range appShared {
+		base[k] = v
+	}
+	for k, v := range reqShared {
+		base[k] = v
+	}
+	return base
+}
+
 // View renders a named template using App's configured view.Renderer, setting Content-Type from template extension.
 func (c *Context) View(code int, name string, data any) error {
 	if c.app == nil || c.app.renderer == nil {
@@ -98,7 +140,28 @@ func (c *Context) View(code int, name string, data any) error {
 	}
 
 	var buf bytes.Buffer
-	if err := c.app.renderer.Render(&buf, name, data); err != nil {
+	if err := c.app.renderer.Render(&buf, name, c.mergeViewData(data)); err != nil {
+		return err
+	}
+
+	c.ensureAutoHeaders(contentTypeForTemplate(name))
+	c.transport.SetStatusCode(code)
+	_, err := c.transport.Write(buf.Bytes())
+	return err
+}
+
+// ViewLayout renders name wrapped inside layout using App's configured view.LayoutRenderer.
+func (c *Context) ViewLayout(code int, layout, name string, data any) error {
+	if c.app == nil || c.app.renderer == nil {
+		return errors.New("core: no view renderer configured on App (pass core.WithRenderer)")
+	}
+	lr, ok := c.app.renderer.(view.LayoutRenderer)
+	if !ok {
+		return c.View(code, name, data)
+	}
+
+	var buf bytes.Buffer
+	if err := lr.RenderWithLayout(&buf, layout, name, c.mergeViewData(data)); err != nil {
 		return err
 	}
 
@@ -199,6 +262,34 @@ func (c *Context) Download(filePath, filename string) error {
 	safeName := strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(filename)
 	c.SetHeader("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeName))
 	return c.File(filePath)
+}
+
+// StorageFile streams key from App's configured storage.Storage with MIME type inferred from key extension.
+func (c *Context) StorageFile(key string) error {
+	if c.app == nil || c.app.storage == nil {
+		return errors.New("core: no storage backend configured on App (pass core.WithStorage)")
+	}
+	rc, err := c.app.storage.Get(c.Context(), key)
+	if err != nil {
+		return NotFound("file not found", err)
+	}
+	defer func() { _ = rc.Close() }()
+
+	ct := mime.TypeByExtension(path.Ext(key))
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	return c.Stream(http.StatusOK, ct, rc)
+}
+
+// DownloadStorage streams key from App's configured storage.Storage as a downloadable attachment.
+func (c *Context) DownloadStorage(key, filename string) error {
+	if filename == "" {
+		filename = path.Base(key)
+	}
+	safeName := strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(filename)
+	c.SetHeader("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeName))
+	return c.StorageFile(key)
 }
 
 // Redirect performs an HTTP redirect to the specified URL.

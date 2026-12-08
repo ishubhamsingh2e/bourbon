@@ -1,10 +1,13 @@
-version: 1
-name: todo
-profile: web
-structure: feature
-entrypoint: "."
-migrations_dir: "db/migrations"
-routes_file: "internal/modules/todos/routes.go"
-db: sqlite
-cache: none
-auth: none
+version: "1"
+
+project:
+  name: todo
+  profile: web
+  structure: feature
+  go_module: todo
+  entrypoint: .
+  migrate_cmd: ./cmd/migrate
+
+paths:
+  source_dir: internal/modules
+  migrations_dir: db/migrations

@@ -1,0 +1,12 @@
+version: "1"
+
+project:
+  name: chat
+  profile: api
+  structure: minimal
+  go_module: chat
+  entrypoint: .
+
+paths:
+  source_dir: internal
+  migrations_dir: db/migrations

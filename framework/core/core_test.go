@@ -70,7 +70,7 @@ func TestContextBindingAndMaxBytes(t *testing.T) {
 	}
 
 	app := core.New(core.WithMaxBodyBytes(10))
-	app.Router().Post("/users", func(c *core.Context) error {
+	app.Router().Handle("/users", func(c *core.Context) error {
 		var b sampleBody
 		return c.Bind(&b)
 	})
@@ -102,7 +102,7 @@ func TestAppRoutingMiddlewareAndErrorBubbling(t *testing.T) {
 		}
 	})
 
-	app.Router().Route("/v1", func(r core.Router[core.HandlerFunc]) {
+	app.Router().Prefix("/v1", func(r core.Router[core.HandlerFunc]) {
 		r.Use(func(next core.HandlerFunc) core.HandlerFunc {
 			return func(c *core.Context) error {
 				trace = append(trace, "group")
@@ -115,7 +115,7 @@ func TestAppRoutingMiddlewareAndErrorBubbling(t *testing.T) {
 				trace = append(trace, "endpoint")
 				return next(c)
 			}
-		}).Get("/greet/{name}", func(c *core.Context) error {
+		}).Handle("/greet/{name}", func(c *core.Context) error {
 			if c.Param("name") == "bad" {
 				return core.NotFound("user not found")
 			}
@@ -139,7 +139,7 @@ func TestAppRoutingMiddlewareAndErrorBubbling(t *testing.T) {
 
 func TestTypedEndpoint(t *testing.T) {
 	app := core.New()
-	app.Router().Post("/echo", core.Typed(func(ctx context.Context, req sampleBody) (map[string]any, error) {
+	app.Router().Handle("/echo", core.Typed(func(ctx context.Context, req sampleBody) (map[string]any, error) {
 		return map[string]any{"name": req.Name, "age": req.Age}, nil
 	}))
 
@@ -160,11 +160,11 @@ func TestTypedEndpoint(t *testing.T) {
 
 func TestWrapHTTPAndProblemDetail(t *testing.T) {
 	app := core.New()
-	app.Router().Get("/std", core.WrapHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	app.Router().Handle("/std", core.WrapHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte("std-ok"))
 	})))
-	app.Router().Get("/problem", func(c *core.Context) error {
+	app.Router().Handle("/problem", func(c *core.Context) error {
 		return core.NewValidationError(c.Path(), []core.InvalidParam{
 			{Field: "email", Tag: "required", Message: "email is required"},
 		})
@@ -226,7 +226,7 @@ func TestWithStandardErrorsMapping(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	app := core.New(core.WithStandardErrors(log, core.ErrorMapping{Target: sentinel, Status: http.StatusNotFound}))
-	app.Router().Get("/missing", func(c *core.Context) error {
+	app.Router().Handle("/missing", func(c *core.Context) error {
 		return sentinel
 	})
 
@@ -236,4 +236,34 @@ func TestWithStandardErrorsMapping(t *testing.T) {
 		t.Fatalf("expected mapped 404 response, got %d: %s", rec.Code, rec.Body.String())
 	}
 	_ = bytes.Buffer{}
+}
+
+func TestMiddlewareHelperAndNilPassThrough(t *testing.T) {
+	requireHeader := func(name string) core.HTTPMiddleware {
+		return core.Middleware(func(c *core.Context, next core.HandlerFunc) error {
+			if c.Header(name) == "" {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "missing header"})
+			}
+			c.SetHeader("X-Checked", "1")
+			return next(c)
+		})
+	}
+
+	app := core.New()
+	app.Use(core.Middleware(nil), requireHeader("X-Api-Key"))
+	app.Router().Handle("/ping", func(c *core.Context) error {
+		return c.Text(http.StatusOK, "pong")
+	})
+
+	req, rec := newStdReq(http.MethodGet, "/ping", nil, nil)
+	app.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when header missing, got %d", rec.Code)
+	}
+
+	req2, rec2 := newStdReq(http.MethodGet, "/ping", nil, map[string]string{"X-Api-Key": "secret"})
+	app.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK || rec2.Body.String() != "pong" || rec2.Header().Get("X-Checked") != "1" {
+		t.Fatalf("unexpected authorized response: code=%d body=%q header=%q", rec2.Code, rec2.Body.String(), rec2.Header().Get("X-Checked"))
+	}
 }

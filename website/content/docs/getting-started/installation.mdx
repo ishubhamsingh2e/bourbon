@@ -114,7 +114,7 @@ func main() {
 		router.Logger(log),
 	)
 
-	app.Router().Get("/hello/{name}", func(c *core.Context) error {
+	app.Router().Handle("/hello/{name}", func(c *core.Context) error {
 		return c.JSON(200, Greeting{
 			Message: "Hello, " + c.Param("name"),
 		})

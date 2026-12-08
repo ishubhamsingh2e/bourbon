@@ -6,7 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"time"
+
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
 )
 
 // TxFunc defines the callback executed within a managed transaction.
@@ -92,6 +93,9 @@ func WithTx(ctx context.Context, db DB, fn TxFunc, opts ...*sql.TxOptions) (err 
 		ctx = WithDB(ctx, db)
 	}
 	txCtx := context.WithValue(ctx, txCtxKey{}, state)
+	txCtx = core.WithTxDeferrer(txCtx, func(fn func(context.Context) error) {
+		AfterCommit(txCtx, fn)
+	})
 
 	defer func() {
 		if p := recover(); p != nil {
@@ -150,24 +154,4 @@ func runHooks(ctx context.Context, hooks []TxHookFunc) error {
 		}
 	}
 	return errors.Join(errs...)
-}
-
-// WithRetryTx retries WithTx on ErrDeadlock up to maxRetries times with short backoff.
-func WithRetryTx(ctx context.Context, db DB, maxRetries int, fn TxFunc, opts ...*sql.TxOptions) error {
-	if maxRetries < 1 {
-		maxRetries = 1
-	}
-	var err error
-	for attempt := 0; attempt < maxRetries; attempt++ {
-		err = WithTx(ctx, db, fn, opts...)
-		if err == nil || !errors.Is(err, ErrDeadlock) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Duration(attempt+1) * 15 * time.Millisecond):
-		}
-	}
-	return err
 }

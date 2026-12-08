@@ -47,16 +47,7 @@ func (g *RouteGroup[H]) fullPattern(pattern string) string {
 }
 
 func (g *RouteGroup[H]) wrap(h H) H {
-	wrapped := h
-	for i := len(g.middlewares) - 1; i >= 0; i-- {
-		wrapped = g.middlewares[i](wrapped)
-	}
-	return wrapped
-}
-
-// Method registers a handler for a specific HTTP method with group middlewares and prefix.
-func (g *RouteGroup[H]) Method(method, pattern string, handler H) {
-	g.parent.Method(method, g.fullPattern(pattern), g.wrap(handler))
+	return wrapMiddlewareChain(h, g.middlewares)
 }
 
 // Name registers a named route pattern scoped to this group's full prefix.
@@ -66,82 +57,42 @@ func (g *RouteGroup[H]) Name(routeName, pattern string) {
 	}
 }
 
-// MethodFunc registers an HTTP method handler.
-func (g *RouteGroup[H]) MethodFunc(method, pattern string, h H) {
-	g.Method(method, pattern, h)
-}
-
-// Handle registers a handler for all methods.
+// Handle registers a handler for all HTTP methods on pattern in this prefix group.
 func (g *RouteGroup[H]) Handle(pattern string, handler H) {
 	g.parent.Handle(g.fullPattern(pattern), g.wrap(handler))
 }
 
-// HandleFunc registers a handler for all methods.
-func (g *RouteGroup[H]) HandleFunc(pattern string, h H) {
-	g.Handle(pattern, h)
+// Method registers a handler for a specific HTTP method and pattern in this prefix group.
+func (g *RouteGroup[H]) Method(method, pattern string, handler H) {
+	g.parent.Method(method, g.fullPattern(pattern), g.wrap(handler))
 }
 
-// Get registers a GET route on this group.
-func (g *RouteGroup[H]) Get(pattern string, h H) {
-	g.Method(http.MethodGet, pattern, h)
+// Get registers a handler for HTTP GET requests on this prefix group.
+func (g *RouteGroup[H]) Get(pattern string, handler H) { g.Method(http.MethodGet, pattern, handler) }
+
+// Post registers a handler for HTTP POST requests on this prefix group.
+func (g *RouteGroup[H]) Post(pattern string, handler H) { g.Method(http.MethodPost, pattern, handler) }
+
+// Put registers a handler for HTTP PUT requests on this prefix group.
+func (g *RouteGroup[H]) Put(pattern string, handler H) { g.Method(http.MethodPut, pattern, handler) }
+
+// Patch registers a handler for HTTP PATCH requests on this prefix group.
+func (g *RouteGroup[H]) Patch(pattern string, handler H) {
+	g.Method(http.MethodPatch, pattern, handler)
 }
 
-// Post registers a POST route on this group.
-func (g *RouteGroup[H]) Post(pattern string, h H) {
-	g.Method(http.MethodPost, pattern, h)
+// Delete registers a handler for HTTP DELETE requests on this prefix group.
+func (g *RouteGroup[H]) Delete(pattern string, handler H) {
+	g.Method(http.MethodDelete, pattern, handler)
 }
 
-// Put registers a PUT route on this group.
-func (g *RouteGroup[H]) Put(pattern string, h H) {
-	g.Method(http.MethodPut, pattern, h)
+// Options registers a handler for HTTP OPTIONS requests on this prefix group.
+func (g *RouteGroup[H]) Options(pattern string, handler H) {
+	g.Method(http.MethodOptions, pattern, handler)
 }
 
-// Patch registers a PATCH route on this group.
-func (g *RouteGroup[H]) Patch(pattern string, h H) {
-	g.Method(http.MethodPatch, pattern, h)
-}
-
-// Delete registers a DELETE route on this group.
-func (g *RouteGroup[H]) Delete(pattern string, h H) {
-	g.Method(http.MethodDelete, pattern, h)
-}
-
-// Options registers an OPTIONS route on this group.
-func (g *RouteGroup[H]) Options(pattern string, h H) {
-	g.Method(http.MethodOptions, pattern, h)
-}
-
-// Head registers a HEAD route on this group.
-func (g *RouteGroup[H]) Head(pattern string, h H) {
-	g.Method(http.MethodHead, pattern, h)
-}
-
-// Connect registers a CONNECT route on this group.
-func (g *RouteGroup[H]) Connect(pattern string, h H) {
-	g.Method(http.MethodConnect, pattern, h)
-}
-
-// Trace registers a TRACE route on this group.
-func (g *RouteGroup[H]) Trace(pattern string, h H) {
-	g.Method(http.MethodTrace, pattern, h)
-}
-
-// Query registers a QUERY route on this group.
-func (g *RouteGroup[H]) Query(pattern string, h H) {
-	g.Method(MethodQuery, pattern, h)
-}
-
-// Group creates an inline nested route group under this group.
-func (g *RouteGroup[H]) Group(fn func(r Router[H])) Router[H] {
-	sub := NewGroup(g, "")
-	if fn != nil {
-		fn(sub)
-	}
-	return sub
-}
-
-// Route creates a nested route group with a path prefix.
-func (g *RouteGroup[H]) Route(pattern string, fn func(r Router[H])) Router[H] {
+// Prefix creates a nested sub-router with a compounded path prefix.
+func (g *RouteGroup[H]) Prefix(pattern string, fn func(r Router[H])) Router[H] {
 	sub := NewGroup(g, pattern)
 	if fn != nil {
 		fn(sub)
@@ -149,22 +100,37 @@ func (g *RouteGroup[H]) Route(pattern string, fn func(r Router[H])) Router[H] {
 	return sub
 }
 
-// Mount mounts an http.Handler onto the group prefix.
-func (g *RouteGroup[H]) Mount(pattern string, handler http.Handler) {
-	g.parent.Mount(g.fullPattern(pattern), handler)
+type mwMounter[H any] interface {
+	mountWithMW(pattern string, handler http.Handler, mws []MiddlewareFunc[H])
 }
 
-// NotFound sets custom 404 handler on parent router.
+// Mount mounts an http.Handler onto the group prefix, inheriting group and parent middlewares.
+func (g *RouteGroup[H]) Mount(pattern string, handler http.Handler) {
+	g.mountWithMW(g.fullPattern(pattern), handler, nil)
+}
+
+func (g *RouteGroup[H]) mountWithMW(pattern string, handler http.Handler, childMWs []MiddlewareFunc[H]) {
+	combined := make([]MiddlewareFunc[H], 0, len(g.middlewares)+len(childMWs))
+	combined = append(combined, g.middlewares...)
+	combined = append(combined, childMWs...)
+	if m, ok := g.parent.(mwMounter[H]); ok {
+		m.mountWithMW(pattern, handler, combined)
+		return
+	}
+	g.parent.Mount(pattern, handler)
+}
+
+// NotFound delegates custom 404 handler registration to the parent router.
 func (g *RouteGroup[H]) NotFound(h H) {
 	g.parent.NotFound(h)
 }
 
-// MethodNotAllowed sets custom 405 handler on parent router.
+// MethodNotAllowed delegates custom 405 handler registration to the parent router.
 func (g *RouteGroup[H]) MethodNotAllowed(h H) {
 	g.parent.MethodNotAllowed(h)
 }
 
-// ServeHTTP implements http.Handler.
+// ServeHTTP delegates HTTP serving to the parent router.
 func (g *RouteGroup[H]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.parent.ServeHTTP(w, r)
 }

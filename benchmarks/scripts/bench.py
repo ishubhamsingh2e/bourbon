@@ -27,6 +27,7 @@ BENCH_DIR = Path(__file__).resolve().parents[1]
 RUNNER_DIR = BENCH_DIR / "runner"
 DEFAULT_FRAMEWORKS = [
     "bourbon",
+    "bourbon-fasthttp",
     "gin",
     "fiber",
     "axum",
@@ -199,7 +200,7 @@ def build_image(framework: str) -> str:
     app_dir = BENCH_DIR / "apps" / framework
     dockerfile = app_dir / "Dockerfile"
     print(f"\n[{framework}] Building Docker image ({tag})...")
-    if framework == "bourbon":
+    if framework in ("bourbon", "bourbon-fasthttp"):
         subprocess.run(
             ["docker", "build", "-f", str(dockerfile), "-t", tag, "."],
             cwd=ROOT_DIR,

@@ -3,11 +3,11 @@
 package bourbon
 
 import (
-	"net"
 	"net/netip"
 	"strings"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
+	"github.com/ishubhamsingh2e/bourbon/framework/auth/transport/internal"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 )
 
@@ -73,55 +73,12 @@ func ExtractClientContext(c *core.Context, opts ...ClientOption) auth.ClientCont
 	}
 
 	peerIP := remoteIP(c.Transport())
-	ip := peerIP
-
-	cc := auth.ClientContext{
-		UserAgent: c.Header("User-Agent"),
-	}
-
-	if isTrustedPeer(peerIP, cfg.trustedProxies) {
-		if xff := c.Header("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.SplitN(xff, ",", 2)[0])
-			if first != "" {
-				ip = first
-			}
-		} else if xri := strings.TrimSpace(c.Header("X-Real-IP")); xri != "" {
-			ip = xri
-		}
-		cc.Fingerprint = c.Header(cfg.fpHeader)
-		cc.Country = c.Header(cfg.countryHeader)
-		cc.ASN = c.Header(cfg.asnHeader)
-	}
-
-	cc.IP = ip
-	cc.Subnet = auth.NormalizeSubnet(ip)
-	return cc
+	return internal.ExtractClient(peerIP, cfg.trustedProxies, cfg.fpHeader, cfg.countryHeader, cfg.asnHeader, c.Header)
 }
 
 func remoteIP(t core.Transport) string {
 	if ip := t.RemoteIP(); ip != nil {
 		return ip.String()
 	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(t.RemoteAddr()))
-	if err == nil && host != "" {
-		return host
-	}
-	return strings.TrimSpace(t.RemoteAddr())
-}
-
-func isTrustedPeer(ipStr string, prefixes []netip.Prefix) bool {
-	if len(prefixes) == 0 || ipStr == "" {
-		return false
-	}
-	addr, err := netip.ParseAddr(ipStr)
-	if err != nil {
-		return false
-	}
-	addr = addr.Unmap()
-	for _, p := range prefixes {
-		if p.Contains(addr) {
-			return true
-		}
-	}
-	return false
+	return internal.ParseRemoteIP(t.RemoteAddr())
 }

@@ -10,11 +10,12 @@ Bourbon keeps `framework/` strictly free of concrete database drivers and third-
 
 | Adapter Module | Implements | Purpose |
 | --- | --- | --- |
+| `github.com/ishubhamsingh2e/bourbon/adapters/stdlib` | `cache.Cache`, `session.Store`, `storage.Storage`, `view.Renderer`, `events.Bus`, `jobs.Queue`, `mail.Mailer`, `realtime.Hub`, `schedule.Scheduler`, `auth.*` | Zero-dependency stdlib & in-memory implementations for all framework ports |
 | `github.com/ishubhamsingh2e/bourbon/adapters/sqlite` | `database.DB`, `database.Driver` | Pure-Go SQLite (`modernc.org/sqlite`) with WAL mode & connection pooling |
 | `github.com/ishubhamsingh2e/bourbon/adapters/postgres` | `database.DB`, `database.Driver` | PostgreSQL pool, TLS modes, read replicas, and named connections |
 | `github.com/ishubhamsingh2e/bourbon/adapters/mysql` | `database.DB`, `database.Driver` | MySQL & MariaDB connection pool with replica and named routing |
 | `github.com/ishubhamsingh2e/bourbon/adapters/fasthttp` | `core.HTTPDriver`, `core.Server`, `core.Transport` | High-throughput `valyala/fasthttp` HTTP engine adapter (swapping inbuilt `net/http`) |
-| `github.com/ishubhamsingh2e/bourbon/adapters/jwt` | `auth.AuthProvider`, `auth.AccessTokenIssuer` | Standard JWT signing and claim verification wrapping `framework/auth/providers/jwt` |
+| `github.com/ishubhamsingh2e/bourbon/adapters/jwt` | `auth.AuthProvider`, `auth.AccessTokenIssuer` | Standard JWT signing and claim verification wrapping `adapters/stdlib/auth/providers/jwt` |
 
 ## DSN Auto-Discovery (`database.Open`)
 

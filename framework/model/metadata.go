@@ -14,6 +14,7 @@ type FieldMeta struct {
 	Column     string
 	PrimaryKey bool
 	Nullable   bool
+	HasDefault bool
 }
 
 // RelationMeta describes a declarative ORM association parsed from a `model:` struct tag.
@@ -31,11 +32,12 @@ type RelationMeta struct {
 
 // ModelMeta provides structural, column, and relation metadata for a domain model.
 type ModelMeta struct {
-	Name       string
-	TableName  string
-	Fields     []FieldMeta
-	Relations  []RelationMeta
-	PrimaryCol string
+	Name          string
+	TableName     string
+	Fields        []FieldMeta
+	Relations     []RelationMeta
+	PrimaryCol    string
+	SoftDeleteCol string
 }
 
 var metaCache sync.Map // map[reflect.Type]*ModelMeta
@@ -126,6 +128,8 @@ func inspectStructFields(typ reflect.Type, meta *ModelMeta) {
 		colName := toSnakeCase(field.Name)
 		isPrimary := false
 		isNullable := field.Type.Kind() == reflect.Ptr
+		hasDefault := false
+		isSoftDelete := false
 
 		if dbTag != "" {
 			parts := strings.Split(dbTag, ",")
@@ -133,14 +137,22 @@ func inspectStructFields(typ reflect.Type, meta *ModelMeta) {
 				colName = parts[0]
 			}
 			for _, opt := range parts[1:] {
-				if opt == "primary" || opt == "pk" {
+				switch opt {
+				case "primary", "pk":
 					isPrimary = true
+				case "default":
+					hasDefault = true
+				case "soft_delete":
+					isSoftDelete = true
 				}
 			}
 		}
 
 		if strings.EqualFold(field.Name, "id") || strings.EqualFold(colName, "id") {
 			isPrimary = true
+		}
+		if isSoftDelete || colName == "deleted_at" {
+			meta.SoftDeleteCol = colName
 		}
 
 		meta.Fields = append(meta.Fields, FieldMeta{
@@ -149,6 +161,7 @@ func inspectStructFields(typ reflect.Type, meta *ModelMeta) {
 			Column:     colName,
 			PrimaryKey: isPrimary,
 			Nullable:   isNullable,
+			HasDefault: hasDefault,
 		})
 	}
 }

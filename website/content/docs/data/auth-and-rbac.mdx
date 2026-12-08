@@ -13,8 +13,8 @@ Use `defaults.NewBundle()` for an out-of-the-box stack backed by `auth/mem` stor
 ```go
 import (
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
-	"github.com/ishubhamsingh2e/bourbon/framework/auth/defaults"
-	"github.com/ishubhamsingh2e/bourbon/framework/auth/providers/jwt"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/auth/defaults"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/auth/providers/jwt"
 	authbourbon "github.com/ishubhamsingh2e/bourbon/framework/auth/transport/bourbon"
 )
 
@@ -24,7 +24,7 @@ app.Router().With(
 	authbourbon.RequireAuth(bundle.Manager),
 	authbourbon.RequirePermission(bundle.Authorizer, "orders:read"),
 	authbourbon.RequireAMR("mfa"),
-).Get("/api/orders", ordersHandler)
+).Handle("/api/orders", ordersHandler)
 ```
 
 ## Stateless JWT (`providers/jwt`) & Refresh Rotation (`TokenManager`)

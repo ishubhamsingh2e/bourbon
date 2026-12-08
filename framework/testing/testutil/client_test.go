@@ -30,22 +30,24 @@ func TestEndToEndIntegration(t *testing.T) {
 	a.Use(router.CORS())
 	a.Use(router.Recovery())
 
-	a.Router().Get("/ping", func(c *core.Context) error {
+	a.Router().Handle("/ping", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "pong"})
 	})
 
-	router.Version(a.Router(), "v1", func(v router.Router[core.HandlerFunc]) {
-		v.Post("/users", func(c *core.Context) error {
-			var payload UserPayload
-			if err := c.BindJSON(&payload); err != nil {
-				return err
-			}
-			return c.JSON(http.StatusCreated, map[string]any{
-				"id":    101,
-				"name":  payload.Name,
-				"email": payload.Email,
-			})
-		})
+	a.Router().Prefix("/api/v1", func(v core.Router[core.HandlerFunc]) {
+		v.Handle("/users", router.Methods(router.MethodHandlers{
+			Post: func(c *core.Context) error {
+				var payload UserPayload
+				if err := c.BindJSON(&payload); err != nil {
+					return err
+				}
+				return c.JSON(http.StatusCreated, map[string]any{
+					"id":    101,
+					"name":  payload.Name,
+					"email": payload.Email,
+				})
+			},
+		}))
 	})
 
 	client := testApp.Client()

@@ -59,9 +59,34 @@ func NewTestApp(t *testing.T, opts ...core.Option) *TestApp {
 	return ta
 }
 
+// NewInMemoryApp creates an in-memory test application harness with zero TCP sockets,
+// routing TestClient requests directly through App.ServeHTTP (WASI/sandbox-safe).
+func NewInMemoryApp(t *testing.T, opts ...core.Option) *TestApp {
+	a := router.NewApp(opts...)
+	ta := &TestApp{
+		App: a,
+		url: "http://inmemory.test",
+		t:   t,
+	}
+	if t != nil {
+		t.Cleanup(func() {
+			ta.Close()
+		})
+	}
+	return ta
+}
+
 // Client returns a fluent HTTP test client targeted at this test application.
 func (ta *TestApp) Client() *TestClient {
+	if ta.listener == nil {
+		return NewClientWithHandler(ta.t, ta.App)
+	}
 	return NewClient(ta.t, ta.url)
+}
+
+// Tick executes a registered core.Tick by name once for deterministic testing.
+func (ta *TestApp) Tick(name string) error {
+	return ta.App.RunTick(context.Background(), name)
 }
 
 // Close terminates the test server and executes application shutdown.

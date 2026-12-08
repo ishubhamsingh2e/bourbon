@@ -65,7 +65,7 @@ func main() {
 	)
 
 	// Broadcast from a fasthttp handler on :8080
-	app.Router().Post("/api/rooms/{code}/messages", func(c *core.Context) error {
+	app.Router().Handle("/api/rooms/{code}/messages", func(c *core.Context) error {
 		code := c.Param("code")
 		_ = hub.Broadcast(c.Context(), "room:"+code, realtime.Message{
 			Event:   "message",

@@ -26,7 +26,7 @@ var staticUser = userPayload{
 
 func main() {
 	app := core.New(core.WithAddr(":8080"))
-	app.Router().Get("/api/user", func(c *core.Context) error {
+	app.Router().Handle("/api/user", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, staticUser)
 	})
 

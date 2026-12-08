@@ -3,90 +3,161 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
+	"time"
 
 	"ecommerce/config"
-	"ecommerce/db/migrations"
 	"ecommerce/db/seeds"
 	"ecommerce/internal/modules/store"
-	"ecommerce/internal/platform"
 
+	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/auth/guards/bruteforce"
+	authmem "github.com/ishubhamsingh2e/bourbon/adapters/stdlib/auth/mem"
+	authsession "github.com/ishubhamsingh2e/bourbon/adapters/stdlib/auth/providers/session"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/cache/memcache"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/session/memstore"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/storage/localfs"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/template"
+	"github.com/ishubhamsingh2e/bourbon/framework/auth"
+	authbourbon "github.com/ishubhamsingh2e/bourbon/framework/auth/transport/bourbon"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/database"
-	"github.com/ishubhamsingh2e/bourbon/framework/database/migrator"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
-	"github.com/ishubhamsingh2e/bourbon/framework/template"
 )
 
 //go:embed templates static
 var assetsFS embed.FS
 
-func buildApp(cfg *config.Settings, plat *platform.Container, log *slog.Logger) (*core.App, error) {
-	tmplFS, err := fs.Sub(assetsFS, "templates")
-	if err != nil {
-		return nil, err
-	}
-	staticFS, err := fs.Sub(assetsFS, "static")
-	if err != nil {
+type appRuntime struct {
+	app     *core.App
+	db      database.DB
+	auth    *store.Auth
+	closers *core.Closers
+}
+
+func buildApp(cfg *config.Settings, log *slog.Logger) (*appRuntime, error) {
+	closers := core.NewClosers()
+	cleanupOnErr := func(err error) (*appRuntime, error) {
+		_ = closers.Close(context.Background())
 		return nil, err
 	}
 
-	views := template.New(tmplFS, "*.html", cfg.AppEnv == "development")
+	db, err := core.OpenTracked(closers, sqlite.Config{DSN: cfg.DBDSN})
+	if err != nil {
+		return cleanupOnErr(fmt.Errorf("open sqlite: %w", err))
+	}
+
+	ca, err := core.OpenTracked(closers, memcache.Config{CleanupInterval: time.Minute})
+	if err != nil {
+		return cleanupOnErr(fmt.Errorf("open memcache: %w", err))
+	}
+
+	localStore, err := localfs.NewWithOptions(cfg.UploadDir, localfs.WithBaseURL("/uploads"))
+	if _, err := core.Track(closers, localStore, err); err != nil {
+		return cleanupOnErr(fmt.Errorf("open localfs: %w", err))
+	}
+
+	sessStore, _ := core.Track(closers, memstore.New(5*time.Minute), nil)
+
+	views, err := template.Open(assetsFS,
+		template.WithDir("templates"),
+		template.WithExtensions("*.html"),
+		template.WithDevMode(cfg.IsDev()),
+	)
+	if err != nil {
+		return cleanupOnErr(err)
+	}
+
+	staticFS, err := fs.Sub(assetsFS, "static")
+	if err != nil {
+		return cleanupOnErr(err)
+	}
+
+	events := authmem.NewEventRecorder()
+	sessProv := authsession.New(
+		authsession.WithStore(authmem.NewSessionStore()),
+		authsession.WithTTL(24*time.Hour),
+	)
+	authMgr := auth.NewManager(
+		auth.WithProvider(sessProv),
+		auth.WithGuard(bruteforce.New(
+			bruteforce.WithMaxAttempts(10),
+			bruteforce.WithEventPublisher(events),
+		)),
+		auth.WithEventPublisher(events),
+	)
+	authorizer := auth.NewAuthorizer(
+		auth.WithStaticRole(auth.Role{
+			Name:        "admin",
+			Permissions: []auth.Permission{"catalog:*", "orders:read", "admin:view"},
+		}),
+		auth.WithStaticRole(auth.Role{
+			Name:        "customer",
+			Permissions: []auth.Permission{"orders:write", "orders:read"},
+		}),
+	)
+	cookieCfg := authbourbon.DefaultCookieConfig("bourbon_auth")
+	cookieCfg.AllowInsecureDev = true
+
+	storeAuth := &store.Auth{
+		Manager:    authMgr,
+		Sessions:   sessProv,
+		Authorizer: authorizer,
+		Hasher:     auth.NewPasswordHasher(),
+		Cookie:     cookieCfg,
+	}
+
 	app := router.NewApp(
 		core.WithAddr(cfg.Addr()),
-		core.WithLifecycle(plat),
 		core.WithRenderer(views),
+		core.WithStorage(localStore),
 		core.WithStandardErrors(log),
 	)
 
 	app.Use(
 		router.Recovery(log),
 		router.Logger(log),
-		router.WithDB(plat.DB),
-		router.Session(plat.SessionStore),
-		router.Static(staticFS, router.StaticOptions{Prefix: "/static"}),
-		router.Static(os.DirFS(cfg.UploadDir), router.StaticOptions{Prefix: "/uploads"}),
+		router.WithDB(db),
+		router.Session(sessStore),
 	)
 
-	app.Router().Get("/static/*", func(c *core.Context) error { return c.Text(404, "Not Found") })
-	app.Router().Get("/uploads/*", func(c *core.Context) error { return c.Text(404, "Not Found") })
+	app.Router().Mount("/static", http.FileServerFS(staticFS))
+	app.Router().Mount("/uploads", localStore.Handler())
+	store.RegisterRoutes(app.Router(), ca, localStore, storeAuth)
 
-	store.RegisterRoutes(app.Router(), plat)
-	return app, nil
+	return &appRuntime{
+		app:     app,
+		db:      db,
+		auth:    storeAuth,
+		closers: closers,
+	}, nil
 }
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := config.Load()
 
-	plat, err := platform.NewContainer(cfg)
+	rt, err := buildApp(cfg, log)
 	if err != nil {
-		log.Error("failed initializing ecommerce platform", "err", err)
+		log.Error("failed building ecommerce app", "err", err)
 		os.Exit(1)
 	}
+	defer func() { _ = rt.closers.Close(context.Background()) }()
 
-	ctx := database.WithDB(context.Background(), plat.DB)
-	if err := migrator.NewGoRunner(plat.DB, nil, migrations.All()...).Migrate(ctx); err != nil {
-		log.Error("migration failed", "err", err)
-		os.Exit(1)
-	}
 	if cfg.SeedOnBoot {
-		if err := seeds.SeedStore(ctx, plat.Hasher); err != nil {
+		ctx := database.WithDB(context.Background(), rt.db)
+		if err := seeds.SeedStore(ctx, rt.auth.Hasher); err != nil {
 			log.Error("seed failed", "err", err)
 			os.Exit(1)
 		}
 	}
 
-	app, err := buildApp(cfg, plat, log)
-	if err != nil {
-		log.Error("failed building ecommerce app", "err", err)
-		os.Exit(1)
-	}
-
 	log.Info("ecommerce SSR server listening", "addr", cfg.Addr())
-	if err := app.Run(context.Background()); err != nil {
+	if err := rt.app.Run(context.Background()); err != nil {
 		log.Error("server exited", "err", err)
 		os.Exit(1)
 	}

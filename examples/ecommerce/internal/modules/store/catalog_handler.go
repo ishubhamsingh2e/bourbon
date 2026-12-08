@@ -6,8 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"ecommerce/internal/platform"
-
+	"github.com/ishubhamsingh2e/bourbon/framework/cache"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/repository"
 )
@@ -16,19 +15,20 @@ const catalogCacheKey = "catalog:products"
 
 // CatalogHandler renders cached storefront pages backed by memcache and SQLite.
 type CatalogHandler struct {
-	plat *platform.Container
+	cache cache.Cache
+	auth  *Auth
 }
 
 // NewCatalogHandler constructs a CatalogHandler.
-func NewCatalogHandler(plat *platform.Container) *CatalogHandler {
-	return &CatalogHandler{plat: plat}
+func NewCatalogHandler(cache cache.Cache, auth *Auth) *CatalogHandler {
+	return &CatalogHandler{cache: cache, auth: auth}
 }
 
 // InvalidateProduct removes cached catalog list and product detail entries.
 func (h *CatalogHandler) InvalidateProduct(ctx context.Context, productID string) {
-	_ = h.plat.Cache.Delete(ctx, catalogCacheKey)
+	_ = h.cache.Delete(ctx, catalogCacheKey)
 	if productID != "" {
-		_ = h.plat.Cache.Delete(ctx, "product:"+productID)
+		_ = h.cache.Delete(ctx, "product:"+productID)
 	}
 }
 
@@ -39,11 +39,11 @@ func (h *CatalogHandler) Index(c *core.Context) error {
 
 	var products []Product
 	var cacheHit = true
-	if has, _ := h.plat.Cache.Has(c.Context(), catalogCacheKey); !has {
+	if has, _ := h.cache.Has(c.Context(), catalogCacheKey); !has {
 		cacheHit = false
 	}
 
-	if err := h.plat.Cache.Remember(c.Context(), catalogCacheKey, 5*time.Minute, &products, func() (any, error) {
+	if err := h.cache.Remember(c.Context(), catalogCacheKey, 5*time.Minute, &products, func() (any, error) {
 		return repository.Query[Product]().OrderBy("created_at", "DESC").Get(c.Context())
 	}); err != nil {
 		return err
@@ -66,7 +66,7 @@ func (h *CatalogHandler) Index(c *core.Context) error {
 		c.WithHeader("X-Cache", "MISS")
 	}
 
-	data := baseViewData(c, h.plat, "Bourbon Shop - Catalog")
+	data := baseViewData(c, h.auth, "Bourbon Shop - Catalog")
 	data["Products"] = filtered
 	data["Category"] = category
 	data["Search"] = c.Query("q")
@@ -79,13 +79,13 @@ func (h *CatalogHandler) Show(c *core.Context) error {
 	id := c.Param("id")
 	var product Product
 	cacheKey := "product:" + id
-	if err := h.plat.Cache.Remember(c.Context(), cacheKey, 5*time.Minute, &product, func() (any, error) {
+	if err := h.cache.Remember(c.Context(), cacheKey, 5*time.Minute, &product, func() (any, error) {
 		return repository.Find[Product](c.Context(), id)
 	}); err != nil {
 		return err
 	}
 
-	data := baseViewData(c, h.plat, product.Name+" - Bourbon Shop")
+	data := baseViewData(c, h.auth, product.Name+" - Bourbon Shop")
 	data["Product"] = product
 	return c.View(http.StatusOK, "catalog/show.html", data)
 }

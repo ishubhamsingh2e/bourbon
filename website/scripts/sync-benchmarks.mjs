@@ -7,10 +7,16 @@ const outFile = path.join(websiteRoot, 'lib', 'generated-benchmarks.ts');
 
 const FRAMEWORK_META = {
   bourbon: {
-    label: 'Bourbon',
+    label: 'Bourbon (Default)',
     language: 'Go',
-    engine: 'fasthttp + HTTP/2 SSE',
+    engine: 'net/http',
     accent: '#D97706',
+  },
+  'bourbon-fasthttp': {
+    label: 'Bourbon (fasthttp)',
+    language: 'Go',
+    engine: 'fasthttp',
+    accent: '#F59E0B',
   },
   axum: {
     label: 'Axum',

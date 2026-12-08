@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "app/**/{page,layout,route,loading,error,not-found}.tsx",
+    "mdx-components.tsx",
+    "scripts/*.mjs"
+  ],
+  "project": ["app/**/*.{ts,tsx}", "components/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}"],
+  "ignore": ["components/ui/**"],
+  "ignoreDependencies": ["mdx", "shadcn", "tailwindcss", "tailwind-merge", "tw-animate-css"]
+}

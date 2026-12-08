@@ -1,11 +1,12 @@
 package router
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
 )
 
 func execStd(r *Engine[http.HandlerFunc], method, target string) *httptest.ResponseRecorder {
@@ -15,70 +16,41 @@ func execStd(r *Engine[http.HandlerFunc], method, target string) *httptest.Respo
 	return rec
 }
 
-type mockResourceController struct{}
-
-func (m *mockResourceController) Index() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"action": "index"})
-	}
-}
-
-func (m *mockResourceController) Show() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"action": "show", "id": URLParam(r, "id")})
-	}
-}
-
-func (m *mockResourceController) Create() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]string{"action": "create"})
-	}
-}
-
-func (m *mockResourceController) Update() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"action": "update", "id": URLParam(r, "id")})
-	}
-}
-
-func (m *mockResourceController) Delete() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"action": "delete", "id": URLParam(r, "id")})
-	}
-}
-
-func TestChiStyleRoutingAndPatterns(t *testing.T) {
+func TestDjangoStyleRoutingAndPatterns(t *testing.T) {
 	r := NewHTTP()
 
-	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("welcome"))
 	})
 
-	r.Route("/articles", func(r Router[http.HandlerFunc]) {
-		r.Get("/", func(w http.ResponseWriter, req *http.Request) {
-			_, _ = w.Write([]byte("list articles"))
+	r.Prefix("/articles", func(r Router[http.HandlerFunc]) {
+		r.Handle("/", func(w http.ResponseWriter, req *http.Request) {
+			switch req.Method {
+			case http.MethodGet:
+				_, _ = w.Write([]byte("list articles"))
+			case http.MethodPost:
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte("created"))
+			default:
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				_, _ = w.Write([]byte("405 method not allowed"))
+			}
 		})
-		r.Post("/", func(w http.ResponseWriter, req *http.Request) {
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte("created"))
-		})
-		r.Route("/{articleID}", func(r Router[http.HandlerFunc]) {
-			r.Get("/", func(w http.ResponseWriter, req *http.Request) {
-				_, _ = w.Write([]byte("article:" + URLParam(req, "articleID")))
-			})
-			r.Delete("/", func(w http.ResponseWriter, req *http.Request) {
-				_, _ = w.Write([]byte("deleted:" + URLParam(req, "articleID")))
+		r.Prefix("/{articleID}", func(r Router[http.HandlerFunc]) {
+			r.Handle("/", func(w http.ResponseWriter, req *http.Request) {
+				switch req.Method {
+				case http.MethodGet:
+					_, _ = w.Write([]byte("article:" + URLParam(req, "articleID")))
+				case http.MethodDelete:
+					_, _ = w.Write([]byte("deleted:" + URLParam(req, "articleID")))
+				default:
+					w.WriteHeader(http.StatusMethodNotAllowed)
+				}
 			})
 		})
 	})
 
-	r.Get("/files/*", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/files/*", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("filepath:" + URLParam(req, "*")))
 	})
 
@@ -123,7 +95,7 @@ func TestMountAndMiddlewareScoping(t *testing.T) {
 			w.Header().Set("X-Inline", "yes")
 			next(w, req)
 		}
-	}).Get("/inline", func(w http.ResponseWriter, req *http.Request) {
+	}).Handle("/inline", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
 
@@ -142,19 +114,29 @@ func TestMountAndMiddlewareScoping(t *testing.T) {
 	}
 }
 
-func TestResourceAndVersion(t *testing.T) {
-	r := NewHTTP()
-	Version(r, "v1", func(v Router[http.HandlerFunc]) {
-		Resource(v, "/posts", &mockResourceController{})
+func TestMethodHandlersAndPrefixVersioning(t *testing.T) {
+	app := NewApp()
+	app.Router().Prefix("/api/v1", func(v1 core.Router[core.HandlerFunc]) {
+		v1.Handle("/posts", Methods(MethodHandlers{
+			Get: func(c *core.Context) error {
+				return c.JSON(http.StatusOK, map[string]string{"action": "index"})
+			},
+			Post: func(c *core.Context) error {
+				return c.JSON(http.StatusCreated, map[string]string{"action": "create"})
+			},
+		}))
 	})
 
-	rec := execStd(r, http.MethodGet, "/api/v1/posts")
+	rec := httptest.NewRecorder()
+	app.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/posts", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"action":"index"`) {
-		t.Fatalf("resource index failed: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("GET failed: %d %s", rec.Code, rec.Body.String())
 	}
-	rec2 := execStd(r, http.MethodGet, "/api/v1/posts/99")
-	if !strings.Contains(rec2.Body.String(), `"id":"99"`) {
-		t.Fatalf("resource show failed: %s", rec2.Body.String())
+
+	rec405 := httptest.NewRecorder()
+	app.ServeHTTP(rec405, httptest.NewRequest(http.MethodDelete, "/api/v1/posts", nil))
+	if rec405.Code != http.StatusMethodNotAllowed || !strings.Contains(rec405.Header().Get("Allow"), "GET") {
+		t.Fatalf("expected 405 with Allow header, got %d allow=%q", rec405.Code, rec405.Header().Get("Allow"))
 	}
 }
 
@@ -164,29 +146,17 @@ func TestCustomFallbacksAndErrors(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("custom 404"))
 	})
-	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		_, _ = w.Write([]byte("custom 405"))
-	})
-	r.Get("/exist", func(w http.ResponseWriter, req *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
 
 	rec := execStd(r, http.MethodGet, "/not-found")
 	if rec.Code != http.StatusNotFound || strings.TrimSpace(rec.Body.String()) != "custom 404" {
 		t.Errorf("NotFound failed: code=%d body=%s", rec.Code, rec.Body.String())
 	}
-
-	rec2 := execStd(r, http.MethodPost, "/exist")
-	if rec2.Code != http.StatusMethodNotAllowed || strings.TrimSpace(rec2.Body.String()) != "custom 405" {
-		t.Errorf("MethodNotAllowed failed: code=%d body=%s", rec2.Code, rec2.Body.String())
-	}
 }
 
 func TestNamedRoutesAndBuildPath(t *testing.T) {
 	r := NewHTTP()
-	r.Route("/api/v1", func(api Router[http.HandlerFunc]) {
-		api.Route("/orgs/{org}", func(org Router[http.HandlerFunc]) {
+	r.Prefix("/api/v1", func(api Router[http.HandlerFunc]) {
+		api.Prefix("/orgs/{org}", func(org Router[http.HandlerFunc]) {
 			if g, ok := org.(*RouteGroup[http.HandlerFunc]); ok {
 				g.Name("org.member", "/members/{id}")
 			}
@@ -208,11 +178,11 @@ func TestNamedRoutesAndBuildPath(t *testing.T) {
 
 func TestQueryMethod(t *testing.T) {
 	r := NewHTTP()
-	r.Query("/search", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/search", func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("query-ok"))
 	})
-	r.Route("/api", func(api Router[http.HandlerFunc]) {
-		api.Query("/items", func(w http.ResponseWriter, req *http.Request) {
+	r.Prefix("/api", func(api Router[http.HandlerFunc]) {
+		api.Handle("/items", func(w http.ResponseWriter, req *http.Request) {
 			_, _ = w.Write([]byte("group-query-ok"))
 		})
 	})
@@ -232,5 +202,71 @@ func TestQueryMethod(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Body.String() != tc.want {
 			t.Fatalf("QUERY %s: got %d %q, want 200 %q", tc.target, rec.Code, rec.Body.String(), tc.want)
 		}
+	}
+}
+
+func TestVerbMethodsAllowHeaderAndMountMiddleware(t *testing.T) {
+	app := NewApp()
+	app.Use(func(next core.HandlerFunc) core.HandlerFunc {
+		return func(c *core.Context) error {
+			c.SetHeader("X-Global-MW", "true")
+			return next(c)
+		}
+	})
+
+	app.Router().Get("/items", func(c *core.Context) error {
+		return c.Text(http.StatusOK, "list:"+c.RoutePattern())
+	})
+	app.Router().Post("/items", func(c *core.Context) error {
+		return c.Text(http.StatusCreated, "created")
+	})
+
+	app.Router().Prefix("/admin", func(admin core.Router[core.HandlerFunc]) {
+		admin.Use(func(next core.HandlerFunc) core.HandlerFunc {
+			return func(c *core.Context) error {
+				c.SetHeader("X-Group-MW", "admin")
+				return next(c)
+			}
+		})
+		admin.Mount("/panel", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("panel:" + req.URL.Path))
+		}))
+	})
+
+	// GET matches and populates RoutePattern
+	recGet := httptest.NewRecorder()
+	app.ServeHTTP(recGet, httptest.NewRequest(http.MethodGet, "/items", nil))
+	if recGet.Code != http.StatusOK || recGet.Body.String() != "list:/items" {
+		t.Fatalf("GET /items: got %d %q", recGet.Code, recGet.Body.String())
+	}
+
+	// HEAD falls back to GET
+	recHead := httptest.NewRecorder()
+	app.ServeHTTP(recHead, httptest.NewRequest(http.MethodHead, "/items", nil))
+	if recHead.Code != http.StatusOK {
+		t.Fatalf("HEAD /items: got %d", recHead.Code)
+	}
+
+	// DELETE returns 405 with Allow header
+	rec405 := httptest.NewRecorder()
+	app.ServeHTTP(rec405, httptest.NewRequest(http.MethodDelete, "/items", nil))
+	if rec405.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("DELETE /items: got %d, want 405", rec405.Code)
+	}
+	allow := rec405.Header().Get("Allow")
+	if !strings.Contains(allow, "GET") || !strings.Contains(allow, "POST") {
+		t.Fatalf("expected Allow header with GET and POST, got %q", allow)
+	}
+
+	// Mount inherits both global and group middlewares
+	recMount := httptest.NewRecorder()
+	app.ServeHTTP(recMount, httptest.NewRequest(http.MethodGet, "/admin/panel/users", nil))
+	if recMount.Code != http.StatusOK || recMount.Body.String() != "panel:/users" {
+		t.Fatalf("Mount /admin/panel/users: got %d %q", recMount.Code, recMount.Body.String())
+	}
+	if recMount.Header().Get("X-Global-MW") != "true" || recMount.Header().Get("X-Group-MW") != "admin" {
+		t.Fatalf("Mount missing middlewares: global=%q group=%q",
+			recMount.Header().Get("X-Global-MW"), recMount.Header().Get("X-Group-MW"))
 	}
 }

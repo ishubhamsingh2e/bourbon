@@ -14,8 +14,8 @@ health.AddCheck("database", func(ctx context.Context) error {
 	return db.Ping(ctx)
 })
 
-r.Get("/healthz", health.Liveness())   // always returns 200 OK if process is alive
-r.Get("/readyz", health.Readiness())   // executes all registered checks (503 on failure)
+r.Handle("/healthz", health.Liveness())   // always returns 200 OK if process is alive
+r.Handle("/readyz", health.Readiness())   // executes all registered checks (503 on failure)
 ```
 
 ## Prometheus Metrics (`/metrics`)
@@ -26,7 +26,7 @@ Record route latencies and HTTP status counts with `MetricsCollector`, then expo
 metrics := observability.NewMetricsCollector()
 app.Use(metrics.Middleware())
 
-r.Get("/metrics", core.WrapHTTP(metrics.HandlerFunc()))
+r.Handle("/metrics", core.WrapHTTP(metrics))
 ```
 
 ## OpenAPI 3.0 & Swagger UI
@@ -41,6 +41,9 @@ spec := openapi.NewBuilder("Orders API", "1.0.0", "Order management endpoints").
 		422: "Validation failed",
 	})
 
-r.Get("/openapi.json", spec.OpenAPIJSONHandler())
-r.Get("/docs", spec.SwaggerUIHandler("/openapi.json"))
+r.Handle("/openapi.json", spec.OpenAPIJSONHandler())
+r.Handle("/docs", spec.SwaggerUIHandler("/openapi.json"))
 ```
+
+- **Metrics (`MetricsCollector`)**: Keys `bourbon_http_requests_total` by matched `c.RoutePattern()` (fallback `"_unmatched"`), resolves real error status codes, tracks `bourbon_http_requests_in_flight`, and exports `bourbon_http_request_duration_seconds_bucket` histograms.
+- **OpenAPI 3.1**: `openapi.NewBuilder` defaults to `"3.1.0"`, derives `components.schemas` and path parameters from `core.Typed` routes via `RegisterRouter`, supports `AddSecurityScheme`, and accepts `SwaggerUIOptions{CSSURL, JSURL}` for self-hosted assets.

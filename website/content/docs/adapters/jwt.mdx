@@ -4,7 +4,7 @@ description: Configure adapters/jwt to issue and validate standard JWT bearer to
 icon: KeyRound
 ---
 
-`adapters/jwt` wraps `framework/auth/providers/jwt` to implement `auth.AuthProvider` and `auth.AccessTokenIssuer` using standard JSON Web Tokens (`header.payload.signature`).
+`adapters/jwt` wraps `adapters/stdlib/auth/providers/jwt` to implement `auth.AuthProvider` and `auth.AccessTokenIssuer` using standard JSON Web Tokens (`header.payload.signature`).
 
 ## Installation
 
@@ -30,7 +30,7 @@ provider := jwt.NewTokenProvider([]byte(cfg.JWTSecret))
 
 manager := auth.NewManager(auth.WithProvider(provider))
 
-app.Router().With(authbourbon.RequireAuth(manager)).Get("/api/me", meHandler)
+app.Router().With(authbourbon.RequireAuth(manager)).Handle("/api/me", meHandler)
 ```
 
 ## Issuing & Validating Tokens
@@ -52,7 +52,7 @@ if err != nil {
 verified, err := provider.Verify(ctx, auth.Credential{Scheme: "bearer", Raw: token})
 ```
 
-## `adapters/jwt` vs. `framework/auth/providers/jwt`
+## `adapters/jwt` vs. `adapters/stdlib/auth/providers/jwt`
 
-- Use **`framework/auth/providers/jwt`** directly when you want zero extra module imports (`EdDSA`, `RSA`, `ECDSA`, `HMAC` in pure Go stdlib).
-- Use **`adapters/jwt`** when you prefer a standalone adapter module matching `adapters/sqlite` and `adapters/fasthttp`.
+- Use **`adapters/stdlib/auth/providers/jwt`** directly when you already use `adapters/stdlib` (`EdDSA`, `RSA`, `ECDSA`, `HMAC` in pure Go stdlib).
+- Use **`adapters/jwt`** when you prefer a standalone JWT adapter module matching `adapters/sqlite` and `adapters/fasthttp`.

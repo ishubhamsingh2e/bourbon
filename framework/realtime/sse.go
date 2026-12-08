@@ -7,14 +7,23 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+var sseDroppedTotal atomic.Int64
+
+// SSEDroppedCount returns the total number of SSE messages dropped due to slow clients.
+func SSEDroppedCount() int64 {
+	return sseDroppedTotal.Load()
+}
 
 type sseClient struct {
 	id      string
 	msgChan chan Message
 	mu      sync.Mutex
 	closed  bool
+	dropped atomic.Int64
 }
 
 func newSSEClient() *sseClient {
@@ -39,6 +48,8 @@ func (c *sseClient) Send(msg Message) error {
 	select {
 	case c.msgChan <- msg:
 	default:
+		c.dropped.Add(1)
+		sseDroppedTotal.Add(1)
 	}
 	return nil
 }
@@ -82,6 +93,29 @@ func SSEHandler(hub Hub, channel string, heartbeatInterval ...time.Duration) htt
 		defer unsub()
 		defer client.Close()
 
+		writeMsg := func(msg Message) {
+			dataBytes, err := json.Marshal(msg.Data)
+			if err != nil {
+				return
+			}
+			if msg.ID != "" {
+				_, _ = fmt.Fprintf(w, "id: %s\n", msg.ID)
+			}
+			if msg.Event != "" {
+				_, _ = fmt.Fprintf(w, "event: %s\n", msg.Event)
+			}
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", string(dataBytes))
+			flusher.Flush()
+		}
+
+		if lastID := r.Header.Get("Last-Event-ID"); lastID != "" {
+			if rp, ok := hub.(ReplayProvider); ok {
+				for _, msg := range rp.ReplaySince(channel, lastID) {
+					writeMsg(msg)
+				}
+			}
+		}
+
 		ticker := time.NewTicker(hbDuration)
 		defer ticker.Stop()
 
@@ -96,16 +130,7 @@ func SSEHandler(hub Hub, channel string, heartbeatInterval ...time.Duration) htt
 				if !ok {
 					return
 				}
-				dataBytes, err := json.Marshal(msg.Data)
-				if err != nil {
-					continue
-				}
-
-				if msg.Event != "" {
-					_, _ = fmt.Fprintf(w, "event: %s\n", msg.Event)
-				}
-				_, _ = fmt.Fprintf(w, "data: %s\n\n", string(dataBytes))
-				flusher.Flush()
+				writeMsg(msg)
 			}
 		}
 	}

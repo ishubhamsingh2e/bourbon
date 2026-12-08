@@ -14,3 +14,9 @@ type LayoutRenderer interface {
 	HasTemplate(name string) bool
 	RenderWithLayout(w io.Writer, layout, name string, data any) error
 }
+
+// StringRenderer optionally extends Renderer to return rendered output as a string (e.g. for emails or partials).
+type StringRenderer interface {
+	Renderer
+	RenderString(name string, data any) (string, error)
+}

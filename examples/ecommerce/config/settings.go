@@ -2,15 +2,8 @@ package config
 
 import (
 	"fmt"
-	"time"
 
-	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
-	"github.com/ishubhamsingh2e/bourbon/framework/cache"
-	"github.com/ishubhamsingh2e/bourbon/framework/cache/memcache"
 	fwconfig "github.com/ishubhamsingh2e/bourbon/framework/config"
-	"github.com/ishubhamsingh2e/bourbon/framework/database"
-	"github.com/ishubhamsingh2e/bourbon/framework/storage"
-	"github.com/ishubhamsingh2e/bourbon/framework/storage/localfs"
 )
 
 // Settings configures the storefront database, cache, and disk upload storage.
@@ -46,17 +39,7 @@ func (s *Settings) Addr() string {
 	return fmt.Sprintf("%s:%d", s.Host, s.Port)
 }
 
-// DBDriver returns the SQLite database driver.
-func (s *Settings) DBDriver() database.Driver {
-	return sqlite.Config{DSN: s.DBDSN}
-}
-
-// CacheDriver returns the in-memory cache adapter driver.
-func (s *Settings) CacheDriver() cache.Driver {
-	return memcache.Config{CleanupInterval: time.Minute}
-}
-
-// StorageDriver returns the local disk filesystem storage driver.
-func (s *Settings) StorageDriver() storage.Driver {
-	return localfs.Config{RootDir: s.UploadDir, BaseURL: "/uploads"}
+// IsDev reports whether the application is running in development mode.
+func (s *Settings) IsDev() bool {
+	return s.AppEnv == "development"
 }

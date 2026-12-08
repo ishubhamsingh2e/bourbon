@@ -1,12 +1,15 @@
 package router
 
 import (
+	stdctx "context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +22,7 @@ import (
 // CORSOptions configures cross-origin resource sharing headers and behavior.
 type CORSOptions struct {
 	AllowOrigins     []string
+	AllowOriginFunc  func(origin string) bool
 	AllowMethods     []string
 	AllowHeaders     []string
 	ExposeHeaders    []string
@@ -54,15 +58,22 @@ func CORS(options ...CORSOptions) CoreMiddleware {
 			origin := c.Header("Origin")
 
 			allowedOrigin := ""
-			for _, o := range opts.AllowOrigins {
-				if o == "*" || o == origin {
-					allowedOrigin = o
-					break
+			if origin != "" && opts.AllowOriginFunc != nil && opts.AllowOriginFunc(origin) {
+				allowedOrigin = origin
+			} else {
+				for _, o := range opts.AllowOrigins {
+					if o == "*" || o == origin {
+						allowedOrigin = o
+						break
+					}
 				}
 			}
 
 			if allowedOrigin != "" {
 				c.SetHeader("Access-Control-Allow-Origin", allowedOrigin)
+				if allowedOrigin != "*" {
+					c.SetHeader("Vary", "Origin")
+				}
 
 				if opts.AllowCredentials && allowedOrigin != "*" {
 					c.SetHeader("Access-Control-Allow-Credentials", "true")
@@ -89,7 +100,7 @@ func CORS(options ...CORSOptions) CoreMiddleware {
 	}
 }
 
-// CSRFOptions configures the double-submit cookie CSRF defense middleware.
+// CSRFOptions configures the double-submit cookie and Fetch Metadata CSRF defense middleware.
 type CSRFOptions struct {
 	CookieName   string
 	HeaderName   string
@@ -102,19 +113,26 @@ type CSRFOptions struct {
 	SameSite     http.SameSite
 	// HMACSecret optionally binds CSRF tokens to the active session ID via HMAC-SHA256.
 	HMACSecret []byte
+	// EnableFetchMetadata checks Sec-Fetch-Site headers on state-changing requests.
+	EnableFetchMetadata bool
+	// AllowSameSite permits Sec-Fetch-Site: same-site requests when Fetch Metadata is enabled.
+	AllowSameSite bool
+	// TrustedOrigins lists cross-site origins permitted despite Sec-Fetch-Site checks.
+	TrustedOrigins []string
 }
 
 // DefaultCSRFOptions provides secure defaults for CSRF protection.
 func DefaultCSRFOptions() CSRFOptions {
 	return CSRFOptions{
-		CookieName: "bourbon_csrf",
-		HeaderName: "X-CSRF-Token",
-		FormField:  "_csrf",
-		CookiePath: "/",
-		MaxAge:     24 * time.Hour,
-		Secure:     false,
-		HttpOnly:   false,
-		SameSite:   http.SameSiteLaxMode,
+		CookieName:          "bourbon_csrf",
+		HeaderName:          "X-CSRF-Token",
+		FormField:           "_csrf",
+		CookiePath:          "/",
+		MaxAge:              24 * time.Hour,
+		Secure:              false,
+		HttpOnly:            false,
+		SameSite:            http.SameSiteLaxMode,
+		EnableFetchMetadata: true,
 	}
 }
 
@@ -182,20 +200,50 @@ func CSRF(options ...CSRFOptions) CoreMiddleware {
 				return next(c)
 			}
 
+			csrfErr := func(detail string) error {
+				p := &core.ProblemDetail{
+					Type:     "https://bourbon.dev/errors/csrf-token-mismatch",
+					Title:    "CSRF Token Mismatch",
+					Status:   http.StatusForbidden,
+					Detail:   detail,
+					Instance: c.Path(),
+				}
+				return &core.Error{Status: http.StatusForbidden, Message: "CSRF Token Mismatch", Problem: p}
+			}
+
+			if opts.EnableFetchMetadata {
+				if secFetchSite := c.Header("Sec-Fetch-Site"); secFetchSite != "" {
+					origin := c.Header("Origin")
+					trustedOrigin := origin != "" && slices.Contains(opts.TrustedOrigins, origin)
+					switch secFetchSite {
+					case "same-origin", "none":
+						submittedToken := c.Header(opts.HeaderName)
+						if submittedToken == "" {
+							submittedToken = c.FormValue(opts.FormField)
+						}
+						if submittedToken != "" && !verifyCSRFToken(submittedToken, cookieToken, sessID, opts.HMACSecret) {
+							return csrfErr("The request failed CSRF protection check.")
+						}
+						return next(c)
+					case "same-site":
+						if !opts.AllowSameSite && !trustedOrigin {
+							return csrfErr("Cross-subdomain request rejected by Fetch Metadata policy.")
+						}
+					default:
+						if !trustedOrigin {
+							return csrfErr("Cross-site request rejected by Fetch Metadata policy.")
+						}
+					}
+				}
+			}
+
 			submittedToken := c.Header(opts.HeaderName)
 			if submittedToken == "" {
 				submittedToken = c.FormValue(opts.FormField)
 			}
 
 			if !verifyCSRFToken(submittedToken, cookieToken, sessID, opts.HMACSecret) {
-				p := &core.ProblemDetail{
-					Type:     "https://bourbon.dev/errors/csrf-token-mismatch",
-					Title:    "CSRF Token Mismatch",
-					Status:   http.StatusForbidden,
-					Detail:   "The request failed CSRF protection check.",
-					Instance: c.Path(),
-				}
-				return &core.Error{Status: http.StatusForbidden, Message: "CSRF Token Mismatch", Problem: p}
+				return csrfErr("The request failed CSRF protection check.")
 			}
 
 			return next(c)
@@ -203,20 +251,37 @@ func CSRF(options ...CSRFOptions) CoreMiddleware {
 	}
 }
 
+const cspNonceContextKey = "bourbon_csp_nonce"
+
+// CSPNonce returns the per-request Content-Security-Policy nonce generated by SecurityHeaders, if enabled.
+func CSPNonce(c *core.Context) string {
+	if v, ok := c.Get(cspNonceContextKey); ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
 // SecurityHeadersOptions configures HTTP security response headers.
 type SecurityHeadersOptions struct {
-	ContentTypeNosniff bool
-	FrameOptions       string
-	ReferrerPolicy     string
-	HSTSMaxAge         time.Duration
+	ContentTypeNosniff      bool
+	FrameOptions            string
+	ReferrerPolicy          string
+	HSTSMaxAge              time.Duration
+	ContentSecurityPolicy   string
+	CSPNonce                bool
+	PermissionsPolicy       string
+	CrossOriginOpenerPolicy string
 }
 
 // DefaultSecurityHeadersOptions returns recommended baseline HTTP security headers.
 func DefaultSecurityHeadersOptions() SecurityHeadersOptions {
 	return SecurityHeadersOptions{
-		ContentTypeNosniff: true,
-		FrameOptions:       "DENY",
-		ReferrerPolicy:     "strict-origin-when-cross-origin",
+		ContentTypeNosniff:      true,
+		FrameOptions:            "DENY",
+		ReferrerPolicy:          "strict-origin-when-cross-origin",
+		CrossOriginOpenerPolicy: "same-origin",
 	}
 }
 
@@ -241,17 +306,42 @@ func SecurityHeaders(options ...SecurityHeadersOptions) CoreMiddleware {
 			if opts.HSTSMaxAge > 0 {
 				c.SetHeader("Strict-Transport-Security", "max-age="+strconv.FormatInt(int64(opts.HSTSMaxAge.Seconds()), 10)+"; includeSubDomains")
 			}
+			if opts.PermissionsPolicy != "" {
+				c.SetHeader("Permissions-Policy", opts.PermissionsPolicy)
+			}
+			if opts.CrossOriginOpenerPolicy != "" {
+				c.SetHeader("Cross-Origin-Opener-Policy", opts.CrossOriginOpenerPolicy)
+			}
+			csp := opts.ContentSecurityPolicy
+			if opts.CSPNonce {
+				raw := make([]byte, 16)
+				_, _ = rand.Read(raw)
+				nonce := base64.StdEncoding.EncodeToString(raw)
+				c.Set(cspNonceContextKey, nonce)
+				if csp != "" {
+					csp = strings.ReplaceAll(csp, "{nonce}", nonce)
+				}
+			}
+			if csp != "" {
+				c.SetHeader("Content-Security-Policy", csp)
+			}
 			return next(c)
 		}
 	}
 }
 
-// RateLimitOptions configures bounded in-memory fixed-window per-key rate limiting.
+// RateLimitStore provides an optional distributed counter backend for RateLimit.
+type RateLimitStore interface {
+	Increment(ctx stdctx.Context, key string, ttl time.Duration) (int64, error)
+}
+
+// RateLimitOptions configures fixed-window per-key rate limiting.
 type RateLimitOptions struct {
 	Limit   int
 	Window  time.Duration
 	MaxKeys int
 	KeyFunc func(c *core.Context) string
+	Store   RateLimitStore
 }
 
 type rateBucket struct {
@@ -283,6 +373,24 @@ func RateLimit(opts RateLimitOptions) CoreMiddleware {
 		return func(c *core.Context) error {
 			key := opts.KeyFunc(c)
 			now := time.Now()
+
+			if opts.Store != nil {
+				count, err := opts.Store.Increment(c.Context(), key, opts.Window)
+				if err != nil {
+					return err
+				}
+				remaining := opts.Limit - int(count)
+				if remaining < 0 {
+					remaining = 0
+				}
+				c.SetHeader("X-RateLimit-Limit", strconv.Itoa(opts.Limit))
+				c.SetHeader("X-RateLimit-Remaining", strconv.Itoa(remaining))
+				c.SetHeader("X-RateLimit-Reset", strconv.FormatInt(now.Add(opts.Window).Unix(), 10))
+				if int(count) > opts.Limit {
+					return core.NewError(http.StatusTooManyRequests, "rate limit exceeded")
+				}
+				return next(c)
+			}
 
 			mu.Lock()
 			b, ok := buckets[key]

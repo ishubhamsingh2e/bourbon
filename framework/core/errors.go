@@ -156,6 +156,20 @@ func DefaultErrorHandler(c *Context, err error) {
 		return
 	}
 
+	var statusErr interface {
+		error
+		StatusCode() int
+	}
+	if errors.As(err, &statusErr) && statusErr.StatusCode() > 0 {
+		code := statusErr.StatusCode()
+		msg := http.StatusText(code)
+		if code < http.StatusInternalServerError || code == http.StatusGatewayTimeout {
+			msg = statusErr.Error()
+		}
+		_ = c.JSON(code, map[string]string{"error": msg})
+		return
+	}
+
 	_ = c.JSON(http.StatusInternalServerError, map[string]string{"error": http.StatusText(http.StatusInternalServerError)})
 }
 

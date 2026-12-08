@@ -12,6 +12,14 @@ const MethodQuery = core.MethodQuery
 // MiddlewareFunc wraps a handler of type H to provide pre/post request interception.
 type MiddlewareFunc[H any] = core.MiddlewareFunc[H]
 
+// HTTPMiddleware is a middleware wrapping a Bourbon core.HandlerFunc.
+type HTTPMiddleware = core.HTTPMiddleware
+
+// Middleware adapts a flat (c, next) function into an HTTPMiddleware.
+func Middleware(fn func(c *core.Context, next core.HandlerFunc) error) HTTPMiddleware {
+	return core.Middleware(fn)
+}
+
 // DispatchFunc invokes a matched handler H for an incoming core.Transport request.
 type DispatchFunc[H any] = core.DispatchFunc[H]
 

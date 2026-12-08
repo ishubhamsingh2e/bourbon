@@ -4,7 +4,7 @@ description: Dispatch domain events in-process, run durable SQL-backed worker po
 icon: Workflow
 ---
 
-Bourbon includes an in-process event bus, durable SQL job queue + worker pool (`sqlqueue` + `jobs.NewWorker`), and standard 5-field cron scheduler (`schedule/cron`)—zero Redis required to ship reliable background processing.
+Bourbon defines contracts in `framework/{events,jobs,schedule}` with zero-dependency implementations in `adapters/stdlib` (`events/inprocess`, `jobs/inprocess`, `jobs/sqlqueue`, and `schedule/cron`)—zero Redis required to ship reliable background processing.
 
 ## Domain Event Bus (`framework/events`)
 

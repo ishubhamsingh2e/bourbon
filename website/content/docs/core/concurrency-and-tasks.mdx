@@ -1,0 +1,138 @@
+---
+title: Concurrency & Tasks
+description: Run concurrent work safely with framework/task, defer post-response background tasks with c.Background, and run process-local ticks.
+icon: Zap
+---
+
+Bourbon's `framework/task` package and `core.Background` / `core.Tick` primitives let handlers fan out concurrent work, enforce deadlines, and run background work without raw goroutine leaks or uncaught panics.
+
+Every function in `framework/task` and `core.Background` recovers panics into structured errors instead of crashing the process, preserves request context values (application, database, trace, auth), and integrates with `App.Shutdown`.
+
+## Running Work Concurrently (`task.Run`, `task.Both`, `task.NewGroup`)
+
+`*core.Context` implements `context.Context` directly, so handlers can pass `c` straight into `task.*` functions:
+
+```go
+package dashboard
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/ishubhamsingh2e/bourbon/framework/core"
+	"github.com/ishubhamsingh2e/bourbon/framework/repository"
+	"github.com/ishubhamsingh2e/bourbon/framework/task"
+)
+
+func Show(c *core.Context) error {
+	users, orders, err := task.Both(c,
+		func(ctx context.Context) (int64, error) {
+			return repository.Query[User]().Count(ctx)
+		},
+		func(ctx context.Context) (int64, error) {
+			return repository.Query[Order]().Count(ctx)
+		},
+	)
+	if err != nil {
+		return err
+	}
+
+	return c.JSON(http.StatusOK, map[string]int64{"users": users, "orders": orders})
+}
+```
+
+When one function fails or panics, `task.Run` and `task.Both` cancel sibling contexts immediately with the failure cause and return that error.
+
+For dynamic task sets, use `task.NewGroup`:
+
+```go
+g := task.NewGroup(c)
+g.Go(func(ctx context.Context) error { return syncContacts(ctx) })
+if includeBilling {
+	g.Go(func(ctx context.Context) error { return syncInvoices(ctx) })
+}
+if err := g.Wait(); err != nil {
+	return err
+}
+```
+
+## Racing & Bounded Concurrency (`task.First`, `task.Map`, `task.Each`)
+
+- `task.First(c, fnA, fnB)` returns the first result (or error) and immediately cancels losing contexts without waiting for them.
+- `task.Map(c, items, limit, fn)` processes `items` with at most `limit` concurrent goroutines and returns results in original input order.
+- `task.Each(c, items, limit, fn)` runs side-effect work over `items` with bounded concurrency.
+
+```go
+profiles, err := task.Map(c, orgs, 5, func(ctx context.Context, org string) (Profile, error) {
+	return fetchOrgProfile(ctx, org)
+})
+```
+
+## Timeouts, Sleep & Futures (`task.Timeout`, `task.Sleep`, `task.Go`)
+
+`task.Timeout` enforces a hard deadline and returns `*task.TimeoutError` (which implements `StatusCode() int { return 504 }` so unhandled timeouts automatically respond with `504 Gateway Timeout`):
+
+```go
+rates, err := task.Timeout(c, 3*time.Second, func(ctx context.Context) (Rates, error) {
+	return fetchRates(ctx)
+})
+if _, ok := errors.AsType[*task.TimeoutError](err); ok {
+	return c.JSON(http.StatusOK, fallbackRates)
+}
+```
+
+- `task.Sleep(ctx, d)` pauses or returns early with `ctx.Err()` on cancellation.
+- `task.Go(c, fn)` starts a typed goroutine immediately and returns a `*task.Task[T]` handle whose `.Wait()` collects the result or error later in the same handler.
+
+## Post-Response Background Work (`c.Background` & `core.Background`)
+
+Use `c.Background(fn)` for fire-and-forget work after sending the HTTP response:
+
+```go
+func Ship(c *core.Context) error {
+	id := c.Param("id")
+
+	err := database.InTx(c, db, func(txCtx context.Context) error {
+		if err := markShipped(txCtx, id); err != nil {
+			return err
+		}
+		// Starts only after COMMIT; never fires if the transaction rolls back.
+		core.Background(txCtx, func(ctx context.Context) error {
+			return notifyWebhook(ctx, id)
+		})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	return c.NoContent(http.StatusAccepted)
+}
+```
+
+- **Detached cancellation**: `core.Background` preserves app, user, and trace values without inheriting request cancellation.
+- **Transaction-aware**: Inside `database.InTx` / `database.WithTx`, tasks defer automatically until `AfterCommit`.
+- **Graceful shutdown**: `App.Shutdown` waits for in-flight background tasks up to `WithShutdownTimeout`.
+- **Error reporting**: Panics and returned errors route to `core.WithBackgroundErrorHandler` (defaulting to `slog.Default()`).
+
+> [!WARNING]
+> `Background` is in-memory and does not retry on crash. For durable retries or dead-letter queues, dispatch a `jobs.Queue` job instead.
+
+## Process-Local Ticks (`core.Tick`)
+
+Register periodic in-process tasks (such as flushing buffered metrics or view counts) with `core.WithTicks`:
+
+```go
+app := router.NewApp(
+	core.WithTicks(core.Tick{
+		Name:          "flush-view-counts",
+		Every:         10 * time.Second,
+		Jitter:        2 * time.Second,
+		RunOnShutdown: true,
+		When:          func(h core.Host) bool { return h.IsServer() },
+		Run:           viewCounts.Flush,
+	}),
+)
+```
+
+Ticks never overlap (the next interval starts after `Run` finishes), `RunOnShutdown` runs one final flush during `App.Shutdown`, and `testutil.TestApp.Tick(name)` runs any tick deterministically in tests.

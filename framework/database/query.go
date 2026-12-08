@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/georgysavva/scany/v2/sqlscan"
 )
@@ -40,14 +39,6 @@ type Page[T any] struct {
 	Page     int  `json:"page"`
 	PageSize int  `json:"page_size"`
 	HasMore  bool `json:"has_more"`
-}
-
-// WithQueryTimeout wraps ctx with a timeout if d > 0.
-func WithQueryTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
-	if d <= 0 {
-		return ctx, func() {}
-	}
-	return context.WithTimeout(ctx, d)
 }
 
 // AllowIdentifier validates input against an explicit allowlist of safe SQL column/table identifiers.
@@ -113,22 +104,23 @@ func (a *queryAdapter) QueryContext(ctx context.Context, query string, args ...a
 	return a.q.Query(ctx, query, args...)
 }
 
-func resolveQueryer(ctx context.Context, q Queryer) Queryer {
-	if _, isDB := q.(DB); isDB {
+func resolveTxOr[T any](ctx context.Context, target T) T {
+	if _, isDB := any(target).(DB); isDB {
 		if tx := TxFromContext(ctx); tx != nil {
-			return tx
+			if matched, ok := any(tx).(T); ok {
+				return matched
+			}
 		}
 	}
-	return q
+	return target
+}
+
+func resolveQueryer(ctx context.Context, q Queryer) Queryer {
+	return resolveTxOr(ctx, q)
 }
 
 func resolveExecer(ctx context.Context, e Execer) Execer {
-	if _, isDB := e.(DB); isDB {
-		if tx := TxFromContext(ctx); tx != nil {
-			return tx
-		}
-	}
-	return e
+	return resolveTxOr(ctx, e)
 }
 
 func toSQLScanQuerier(q Queryer) sqlscan.Querier {

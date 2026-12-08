@@ -3,6 +3,7 @@ package validation
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,13 +17,20 @@ func (r *requiredRule) Validate(ctx context.Context, field string, value any) er
 	if value == nil {
 		return FieldError{Field: field, Tag: "required", Message: "field is required"}
 	}
-	switch v := value.(type) {
-	case string:
-		if strings.TrimSpace(v) == "" {
+	rv := reflect.ValueOf(value)
+	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return FieldError{Field: field, Tag: "required", Message: "field is required"}
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Kind() {
+	case reflect.String:
+		if strings.TrimSpace(rv.String()) == "" {
 			return FieldError{Field: field, Tag: "required", Message: "field cannot be empty"}
 		}
-	case []any:
-		if len(v) == 0 {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		if rv.Len() == 0 {
 			return FieldError{Field: field, Tag: "required", Message: "field cannot be empty"}
 		}
 	}

@@ -13,7 +13,7 @@ import (
 
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/realtime"
-	"github.com/ishubhamsingh2e/bourbon/framework/realtime/inprocess"
+	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/realtime/inprocess"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
 )
 
@@ -66,14 +66,14 @@ func buildApp(cfg *config.Settings, hub realtime.Hub, log *slog.Logger) *core.Ap
 			Prefix:    "/",
 			IndexFile: "index.html",
 		}))
-		app.Router().Get("/", func(c *core.Context) error {
+		app.Router().Handle("/", func(c *core.Context) error {
 			return c.File(filepath.Join(cfg.FrontendDir, "index.html"))
 		})
-		app.Router().Get("/*", func(c *core.Context) error {
+		app.Router().Handle("/*", func(c *core.Context) error {
 			return c.File(filepath.Join(cfg.FrontendDir, "index.html"))
 		})
 	} else {
-		app.Router().Get("/", func(c *core.Context) error {
+		app.Router().Handle("/", func(c *core.Context) error {
 			return c.HTML(http.StatusOK, `<!doctype html><html><body><h1>Bourbon Chat</h1><p>Build frontend assets with <code>cd frontend && bun install && bun run build</code>.</p></body></html>`)
 		})
 	}

@@ -12,7 +12,7 @@ import (
 func RegisterRoutes(r router.Router[core.HandlerFunc], service *{{.ServiceRef.Qualifier}}{{.Pascal}}Service) {
 	ctrl := {{.CtrlRef.Qualifier}}New{{.Pascal}}Controller(service)
 
-	r.Route("/{{.Plural}}", func(g router.Router[core.HandlerFunc]) {
+	r.Prefix("/{{.Plural}}", func(g router.Router[core.HandlerFunc]) {
 		g.Get("/", ctrl.Index)
 		g.Post("/", ctrl.Create)
 		g.Get("/{id}", ctrl.Show)

@@ -51,11 +51,15 @@ func resolveMigrationsDir(dirOverride string) (string, string, *config.Manifest)
 }
 
 func runProjectMigrate(cmd *cobra.Command, action string) error {
+	return runProjectMigrateWithDir(cmd, action, "")
+}
+
+func runProjectMigrateWithDir(cmd *cobra.Command, action, dirOverride string) error {
 	if action == "reset" && strings.EqualFold(os.Getenv("APP_ENV"), "production") {
 		return fmt.Errorf("migrate reset is blocked when APP_ENV=production")
 	}
 
-	rootDir, migDir, manifest := resolveMigrationsDir("")
+	rootDir, migDir, manifest := resolveMigrationsDir(dirOverride)
 	migTarget := filepath.Join("cmd", "migrate")
 	if manifest != nil && manifest.Project.MigrateCmd != "" {
 		migTarget = filepath.FromSlash(strings.TrimPrefix(manifest.Project.MigrateCmd, "./"))
@@ -152,7 +156,12 @@ func main() {
 		return err
 	}
 
-	c := exec.Command("go", "run", "-mod=mod", "./"+tmpRel, action)
+	runArgs := []string{"run"}
+	if _, sumErr := os.Stat(filepath.Join(rootDir, "go.sum")); os.IsNotExist(sumErr) {
+		runArgs = append(runArgs, "-mod=mod")
+	}
+	runArgs = append(runArgs, "./"+tmpRel, action)
+	c := exec.Command("go", runArgs...)
 	c.Dir = rootDir
 	c.Env = append(os.Environ(), "BOURBON_MIGRATE_DSN="+dsn)
 	c.Stdout = cmd.OutOrStdout()

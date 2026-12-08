@@ -46,7 +46,6 @@ func TestRunNewCommandWithDefaults(t *testing.T) {
 		"demo-app/bourbon.yaml",
 		"demo-app/go.mod",
 		"demo-app/config/settings.go",
-		"demo-app/internal/platform/container.go",
 		"demo-app/internal/modules/system/routes.go",
 		"demo-app/internal/modules/users/controller.go",
 		"demo-app/internal/modules/users/service.go",
@@ -116,7 +115,7 @@ func TestRunNewCommandLayeredStructure(t *testing.T) {
 	}
 }
 
-func TestRunNewAndInitWithWorkspaceFlag(t *testing.T) {
+func TestRunNewWithWorkspaceFlag(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "bourbon_ws_test_*")
 	if err != nil {
 		t.Fatalf("failed creating temp dir: %v", err)
@@ -149,24 +148,5 @@ func TestRunNewAndInitWithWorkspaceFlag(t *testing.T) {
 	}
 	if !strings.Contains(string(wsBytes), "go 1.26.0") || !strings.Contains(string(wsBytes), "\t.\n") {
 		t.Fatalf("unexpected go.work content:\n%s", string(wsBytes))
-	}
-
-	initDir := filepath.Join(tempDir, "existing-repo")
-	if err := os.MkdirAll(initDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(initDir, "go.mod"), []byte("module example.com/existing\n\ngo 1.26.0\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(initDir); err != nil {
-		t.Fatal(err)
-	}
-	stdout.Reset()
-	stderr.Reset()
-	if code := runner.Run([]string{"init", "--workspace"}); code != 0 {
-		t.Fatalf("init --workspace failed (%d): %s", code, stderr.String())
-	}
-	if _, err := os.Stat(filepath.Join(initDir, "go.work")); err != nil {
-		t.Fatalf("expected existing-repo/go.work: %v", err)
 	}
 }

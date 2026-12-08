@@ -47,6 +47,13 @@ func New() *Container {
 }
 
 // Singleton binds an instantiated service or a constructor evaluated once on first Resolve.
+func validateFactory(val reflect.Value, typ reflect.Type) reflect.Type {
+	if typ.NumOut() < 1 || typ.NumOut() > 2 {
+		panic("di: constructor must return 1 value or (value, error)")
+	}
+	return typ.Out(0)
+}
+
 func (c *Container) Singleton(service any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -59,10 +66,7 @@ func (c *Container) Singleton(service any) {
 	}
 
 	if val.Kind() == reflect.Func {
-		if typ.NumOut() < 1 || typ.NumOut() > 2 {
-			panic("di: constructor must return 1 value or (value, error)")
-		}
-		outTyp := typ.Out(0)
+		outTyp := validateFactory(val, typ)
 		c.bindings[outTyp] = &binding{
 			kind:        kindSingletonFactory,
 			constructor: val,
@@ -73,13 +77,6 @@ func (c *Container) Singleton(service any) {
 	c.bindings[typ] = &binding{
 		kind:     kindInstance,
 		instance: service,
-	}
-}
-
-// Provide registers one or more singleton constructors or instances in a single call.
-func (c *Container) Provide(services ...any) {
-	for _, svc := range services {
-		c.Singleton(svc)
 	}
 }
 
@@ -94,11 +91,7 @@ func (c *Container) Transient(constructor any) {
 	if typ == nil || val.Kind() != reflect.Func {
 		panic(ErrInvalidConstructor)
 	}
-	if typ.NumOut() < 1 || typ.NumOut() > 2 {
-		panic("di: constructor must return 1 value or (value, error)")
-	}
-
-	outTyp := typ.Out(0)
+	outTyp := validateFactory(val, typ)
 	c.bindings[outTyp] = &binding{
 		kind:        kindTransientFactory,
 		constructor: val,

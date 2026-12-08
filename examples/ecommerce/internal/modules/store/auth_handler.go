@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"ecommerce/internal/platform"
-
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
 	authbourbon "github.com/ishubhamsingh2e/bourbon/framework/auth/transport/bourbon"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
@@ -16,12 +14,12 @@ import (
 
 // AuthHandler serves login, registration, and logout flows backed by SessionGuard.
 type AuthHandler struct {
-	plat *platform.Container
+	auth *Auth
 }
 
 // NewAuthHandler constructs an AuthHandler.
-func NewAuthHandler(plat *platform.Container) *AuthHandler {
-	return &AuthHandler{plat: plat}
+func NewAuthHandler(auth *Auth) *AuthHandler {
+	return &AuthHandler{auth: auth}
 }
 
 var registerSchema = validation.New().
@@ -31,7 +29,7 @@ var registerSchema = validation.New().
 
 // LoginPage renders the sign-in form.
 func (h *AuthHandler) LoginPage(c *core.Context) error {
-	return c.View(http.StatusOK, "auth/login.html", baseViewData(c, h.plat, "Login - Bourbon Shop"))
+	return c.View(http.StatusOK, "auth/login.html", baseViewData(c, h.auth, "Login - Bourbon Shop"))
 }
 
 // Login verifies email/password and stores the signed-in Principal via auth/providers/session.
@@ -41,16 +39,16 @@ func (h *AuthHandler) Login(c *core.Context) error {
 
 	users, err := repository.Query[User]().WhereEq("email", email).Limit(1).Get(c.Context())
 	if err != nil || len(users) == 0 {
-		data := baseViewData(c, h.plat, "Login - Bourbon Shop")
+		data := baseViewData(c, h.auth, "Login - Bourbon Shop")
 		data["Error"] = "Invalid email or password."
 		data["Email"] = email
 		return c.View(http.StatusUnauthorized, "auth/login.html", data)
 	}
 
 	user := users[0]
-	ok, verifyErr := h.plat.Hasher.Verify(password, user.PasswordHash)
+	ok, verifyErr := h.auth.Hasher.Verify(password, user.PasswordHash)
 	if verifyErr != nil || !ok {
-		data := baseViewData(c, h.plat, "Login - Bourbon Shop")
+		data := baseViewData(c, h.auth, "Login - Bourbon Shop")
 		data["Error"] = "Invalid email or password."
 		data["Email"] = email
 		return c.View(http.StatusUnauthorized, "auth/login.html", data)
@@ -62,7 +60,7 @@ func (h *AuthHandler) Login(c *core.Context) error {
 
 // RegisterPage renders the account registration form.
 func (h *AuthHandler) RegisterPage(c *core.Context) error {
-	return c.View(http.StatusOK, "auth/register.html", baseViewData(c, h.plat, "Register - Bourbon Shop"))
+	return c.View(http.StatusOK, "auth/register.html", baseViewData(c, h.auth, "Register - Bourbon Shop"))
 }
 
 // Register creates a new customer account, hashes their password, and starts a session.
@@ -76,7 +74,7 @@ func (h *AuthHandler) Register(c *core.Context) error {
 		"email":    email,
 		"password": password,
 	}); err != nil {
-		data := baseViewData(c, h.plat, "Register - Bourbon Shop")
+		data := baseViewData(c, h.auth, "Register - Bourbon Shop")
 		data["Error"] = "Provide a name, valid email, and password (min 6 characters)."
 		data["Name"] = name
 		data["Email"] = email
@@ -88,14 +86,14 @@ func (h *AuthHandler) Register(c *core.Context) error {
 		return err
 	}
 	if count > 0 {
-		data := baseViewData(c, h.plat, "Register - Bourbon Shop")
+		data := baseViewData(c, h.auth, "Register - Bourbon Shop")
 		data["Error"] = "An account with that email already exists."
 		data["Name"] = name
 		data["Email"] = email
 		return c.View(http.StatusConflict, "auth/register.html", data)
 	}
 
-	hash, err := h.plat.Hasher.Hash(password)
+	hash, err := h.auth.Hasher.Hash(password)
 	if err != nil {
 		return err
 	}
@@ -120,10 +118,10 @@ func (h *AuthHandler) Register(c *core.Context) error {
 
 // Logout revokes the active auth session and clears its cookie.
 func (h *AuthHandler) Logout(c *core.Context) error {
-	if tok := c.Cookie(h.plat.AuthCookie.Name); tok != "" {
-		_ = h.plat.SessionAuth.Revoke(c.Context(), tok)
+	if tok := c.Cookie(h.auth.Cookie.Name); tok != "" {
+		_ = h.auth.Sessions.Revoke(c.Context(), tok)
 	}
-	authbourbon.ClearHostCookie(c, h.plat.AuthCookie)
+	authbourbon.ClearHostCookie(c, h.auth.Cookie)
 	return c.Redirect(http.StatusSeeOther, "/")
 }
 
@@ -139,9 +137,9 @@ func (h *AuthHandler) establishSession(c *core.Context, user User) {
 		},
 	}
 	client := authbourbon.ExtractClientContext(c)
-	rawToken, _, err := h.plat.SessionAuth.Create(c.Context(), principal, client)
+	rawToken, _, err := h.auth.Sessions.Create(c.Context(), principal, client)
 	if err != nil {
 		return
 	}
-	authbourbon.SetHostCookie(c, rawToken, h.plat.AuthCookie)
+	authbourbon.SetHostCookie(c, rawToken, h.auth.Cookie)
 }

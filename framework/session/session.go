@@ -99,16 +99,6 @@ func (s *Session) GetInt(key string) (int, bool) {
 	return 0, false
 }
 
-// GetBool retrieves a boolean value from session.
-func (s *Session) GetBool(key string) bool {
-	if val, ok := s.Get(key); ok {
-		if b, ok := val.(bool); ok {
-			return b
-		}
-	}
-	return false
-}
-
 // Set stores a key-value pair in this session and marks it modified.
 func (s *Session) Set(key string, val any) {
 	s.mu.Lock()
@@ -174,26 +164,24 @@ func (s *Session) IsDestroyed() bool {
 	return s.destroyed
 }
 
-// Values returns a copy of internal session values.
-func (s *Session) Values() map[string]any {
+func (s *Session) cloneMap(src map[string]any) map[string]any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cp := make(map[string]any, len(s.values))
-	for k, v := range s.values {
+	cp := make(map[string]any, len(src))
+	for k, v := range src {
 		cp[k] = v
 	}
 	return cp
 }
 
+// Values returns a copy of internal session values.
+func (s *Session) Values() map[string]any {
+	return s.cloneMap(s.values)
+}
+
 // Flashes returns a copy of active flash data to be persisted for next request.
 func (s *Session) Flashes() map[string]any {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	cp := make(map[string]any, len(s.flashes))
-	for k, v := range s.flashes {
-		cp[k] = v
-	}
-	return cp
+	return s.cloneMap(s.flashes)
 }
 
 // Restore hydrates session data and advances flash messages.

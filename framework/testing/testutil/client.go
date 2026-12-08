@@ -5,9 +5,24 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+// ServeTransport implements http.RoundTripper by dispatching requests directly to an http.Handler in memory.
+type ServeTransport struct {
+	Handler http.Handler
+}
+
+// RoundTrip executes req against Handler via httptest.NewRecorder without opening any network socket.
+func (rt ServeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	rt.Handler.ServeHTTP(rec, req)
+	resp := rec.Result()
+	resp.Request = req
+	return resp, nil
+}
 
 // TestClient provides fluent HTTP client methods for sending requests and asserting responses.
 type TestClient struct {
@@ -22,6 +37,15 @@ func NewClient(t *testing.T, baseURL string) *TestClient {
 		baseURL: strings.TrimRight(baseURL, "/"),
 		t:       t,
 		client:  &http.Client{},
+	}
+}
+
+// NewClientWithHandler initializes an in-memory TestClient backed by ServeTransport.
+func NewClientWithHandler(t *testing.T, h http.Handler) *TestClient {
+	return &TestClient{
+		baseURL: "http://inmemory.test",
+		t:       t,
+		client:  &http.Client{Transport: ServeTransport{Handler: h}},
 	}
 }
 

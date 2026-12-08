@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/georgysavva/scany/v2/sqlscan"
 	"github.com/ishubhamsingh2e/bourbon/framework/database"
@@ -17,7 +18,15 @@ import (
 type whereClause struct {
 	sql  string
 	args []any
+	isOr bool
 	err  error
+}
+
+type joinClause struct {
+	kind  string
+	table string
+	on    string
+	err   error
 }
 
 type orderClause struct {
@@ -27,17 +36,24 @@ type orderClause struct {
 
 // Builder builds type-safe, dialect-rebound SQL queries with explicit batched eager loading for model T.
 type Builder[T any] struct {
-	db         database.DB
-	tx         database.Tx
-	dialect    dialect.Dialect
-	meta       *model.ModelMeta
-	columns    []string
-	wheres     []whereClause
-	orders     []orderClause
-	limit      int
-	offset     int
-	with       []string
-	useReplica bool
+	db          database.DB
+	tx          database.Tx
+	dialect     dialect.Dialect
+	meta        *model.ModelMeta
+	columns     []string
+	selectCols  []string
+	distinct    bool
+	joins       []joinClause
+	wheres      []whereClause
+	groupBy     []string
+	having      []whereClause
+	orders      []orderClause
+	limit       int
+	offset      int
+	with        []string
+	withCounts  []string
+	trashedMode int // 0 = active only, 1 = with trashed, 2 = only trashed
+	useReplica  bool
 }
 
 // Query starts a fluent query builder for model T using context-bound database sessions (or optional explicit db/dialect).
@@ -73,7 +89,7 @@ func Find[T any, ID any](ctx context.Context, id ID) (*T, error) {
 
 // Create inserts entity using the database/transaction in ctx.
 func Create[T any](ctx context.Context, entity *T) error {
-	db := resolveDBFromCtxOrNil(ctx)
+	db := database.DBFromContext(ctx)
 	if db == nil {
 		return errors.New("repository: no database attached to context")
 	}
@@ -129,8 +145,133 @@ func (b *Builder[T]) ReadReplica() *Builder[T] {
 }
 
 // With requests explicit batched eager loading for declared model relations (zero N+1 queries).
+// Supports nested dot-notation paths such as "Posts.Comments".
 func (b *Builder[T]) With(relations ...string) *Builder[T] {
 	b.with = append(b.with, relations...)
+	return b
+}
+
+// WithCount loads relation counts into <Relation>Count fields on T using a single grouped query.
+func (b *Builder[T]) WithCount(relations ...string) *Builder[T] {
+	b.withCounts = append(b.withCounts, relations...)
+	return b
+}
+
+// WithTrashed includes soft-deleted rows in query results.
+func (b *Builder[T]) WithTrashed() *Builder[T] {
+	b.trashedMode = 1
+	return b
+}
+
+// OnlyTrashed restricts query results to soft-deleted rows.
+func (b *Builder[T]) OnlyTrashed() *Builder[T] {
+	b.trashedMode = 2
+	return b
+}
+
+// Select restricts the columns projected in SELECT queries.
+func (b *Builder[T]) Select(cols ...string) *Builder[T] {
+	for _, col := range cols {
+		validCol, err := database.AllowIdentifier(col, b.columns...)
+		if err != nil {
+			b.wheres = append(b.wheres, whereClause{err: err})
+			return b
+		}
+		b.selectCols = append(b.selectCols, validCol)
+	}
+	return b
+}
+
+// Distinct adds DISTINCT to SELECT queries.
+func (b *Builder[T]) Distinct() *Builder[T] {
+	b.distinct = true
+	return b
+}
+
+// Join appends an INNER JOIN clause after validating the target table identifier.
+func (b *Builder[T]) Join(table, on string) *Builder[T] {
+	return b.addJoin("INNER JOIN", table, on)
+}
+
+// LeftJoin appends a LEFT JOIN clause after validating the target table identifier.
+func (b *Builder[T]) LeftJoin(table, on string) *Builder[T] {
+	return b.addJoin("LEFT JOIN", table, on)
+}
+
+func isSafeIdentifier(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *Builder[T]) addJoin(kind, table, on string) *Builder[T] {
+	if !isSafeIdentifier(table) {
+		b.joins = append(b.joins, joinClause{err: fmt.Errorf("repository: invalid join table identifier %q", table)})
+		return b
+	}
+	b.joins = append(b.joins, joinClause{kind: kind, table: table, on: on})
+	return b
+}
+
+// OrWhere appends an OR predicate to the query.
+func (b *Builder[T]) OrWhere(col, op string, val any) *Builder[T] {
+	validCol, err := database.AllowIdentifier(col, b.columns...)
+	if err != nil {
+		b.wheres = append(b.wheres, whereClause{err: err, isOr: true})
+		return b
+	}
+	b.wheres = append(b.wheres, whereClause{
+		sql:  fmt.Sprintf("%s %s ?", validCol, op),
+		args: []any{val},
+		isOr: true,
+	})
+	return b
+}
+
+// WhereGroup groups nested conditions inside parentheses.
+func (b *Builder[T]) WhereGroup(fn func(g *Builder[T])) *Builder[T] {
+	sub := &Builder[T]{columns: b.columns}
+	fn(sub)
+	if len(sub.wheres) == 0 {
+		return b
+	}
+	sqlExpr, args, err := sub.buildWhereExpr(false)
+	if err != nil {
+		b.wheres = append(b.wheres, whereClause{err: err})
+		return b
+	}
+	b.wheres = append(b.wheres, whereClause{sql: sqlExpr, args: args})
+	return b
+}
+
+// GroupBy appends GROUP BY columns after allowlist validation.
+func (b *Builder[T]) GroupBy(cols ...string) *Builder[T] {
+	for _, col := range cols {
+		validCol, err := database.AllowIdentifier(col, b.columns...)
+		if err != nil {
+			b.wheres = append(b.wheres, whereClause{err: err})
+			return b
+		}
+		b.groupBy = append(b.groupBy, validCol)
+	}
+	return b
+}
+
+// Having appends a HAVING predicate.
+func (b *Builder[T]) Having(expr string, args ...any) *Builder[T] {
+	b.having = append(b.having, whereClause{sql: expr, args: args})
 	return b
 }
 
@@ -271,6 +412,11 @@ func (b *Builder[T]) Get(ctx context.Context) ([]T, error) {
 			return nil, err
 		}
 	}
+	if len(items) > 0 && len(b.withCounts) > 0 {
+		if err := b.loadWithCounts(ctx, q, d, items); err != nil {
+			return nil, err
+		}
+	}
 	return items, nil
 }
 
@@ -324,6 +470,11 @@ func (b *Builder[T]) Page(ctx context.Context, req database.PageRequest) (databa
 			return page, err
 		}
 	}
+	if len(page.Items) > 0 && len(b.withCounts) > 0 {
+		if err := b.loadWithCounts(ctx, q, d, page.Items); err != nil {
+			return page, err
+		}
+	}
 	return page, nil
 }
 
@@ -368,7 +519,16 @@ func (b *Builder[T]) Update(ctx context.Context, values map[string]any) (int64, 
 }
 
 // Delete removes records matching the builder's WHERE predicates.
+// Models with a soft-delete column (deleted_at) are soft-deleted via UPDATE unless ForceDelete is used.
 func (b *Builder[T]) Delete(ctx context.Context) (int64, error) {
+	if b.meta != nil && b.meta.SoftDeleteCol != "" {
+		return b.Update(ctx, map[string]any{b.meta.SoftDeleteCol: time.Now().UTC()})
+	}
+	return b.ForceDelete(ctx)
+}
+
+// ForceDelete permanently deletes records matching the builder's WHERE predicates.
+func (b *Builder[T]) ForceDelete(ctx context.Context) (int64, error) {
 	ex, d, err := b.resolveWrite(ctx)
 	if err != nil {
 		return 0, err
@@ -386,14 +546,33 @@ func (b *Builder[T]) Delete(ctx context.Context) (int64, error) {
 	return affected, nil
 }
 
+// Restore clears the soft-delete column on matching records.
+func (b *Builder[T]) Restore(ctx context.Context) (int64, error) {
+	if b.meta == nil || b.meta.SoftDeleteCol == "" {
+		return 0, errors.New("repository: model does not support soft deletes")
+	}
+	if b.trashedMode == 0 {
+		b.trashedMode = 1
+	}
+	return b.Update(ctx, map[string]any{b.meta.SoftDeleteCol: nil})
+}
+
 func (b *Builder[T]) buildSelect(d dialect.Dialect, includeLimit bool) (string, []any, error) {
 	if b.meta == nil || len(b.columns) == 0 {
 		return "", nil, errors.New("repository: model has no mapped SQL columns")
 	}
 
-	quoted := make([]string, len(b.columns))
-	for i, c := range b.columns {
-		quoted[i] = d.QuoteIdentifier(c)
+	cols := b.columns
+	if len(b.selectCols) > 0 {
+		cols = b.selectCols
+	}
+	quoted := make([]string, len(cols))
+	for i, c := range cols {
+		if len(b.joins) > 0 {
+			quoted[i] = d.QuoteIdentifier(b.meta.TableName) + "." + d.QuoteIdentifier(c)
+		} else {
+			quoted[i] = d.QuoteIdentifier(c)
+		}
 	}
 	whereSQL, args, err := b.buildWhere(d)
 	if err != nil {
@@ -401,7 +580,35 @@ func (b *Builder[T]) buildSelect(d dialect.Dialect, includeLimit bool) (string, 
 	}
 
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "SELECT %s FROM %s%s", strings.Join(quoted, ", "), d.QuoteIdentifier(b.meta.TableName), whereSQL)
+	selectKW := "SELECT "
+	if b.distinct {
+		selectKW = "SELECT DISTINCT "
+	}
+	fmt.Fprintf(&sb, "%s%s FROM %s", selectKW, strings.Join(quoted, ", "), d.QuoteIdentifier(b.meta.TableName))
+	for _, j := range b.joins {
+		if j.err != nil {
+			return "", nil, j.err
+		}
+		fmt.Fprintf(&sb, " %s %s ON %s", j.kind, d.QuoteIdentifier(j.table), j.on)
+	}
+	sb.WriteString(whereSQL)
+	if len(b.groupBy) > 0 {
+		gCols := make([]string, len(b.groupBy))
+		for i, c := range b.groupBy {
+			gCols[i] = d.QuoteIdentifier(c)
+		}
+		sb.WriteString(" GROUP BY ")
+		sb.WriteString(strings.Join(gCols, ", "))
+	}
+	if len(b.having) > 0 {
+		hParts := make([]string, len(b.having))
+		for i, h := range b.having {
+			hParts[i] = "(" + h.sql + ")"
+			args = append(args, h.args...)
+		}
+		sb.WriteString(" HAVING ")
+		sb.WriteString(strings.Join(hParts, " AND "))
+	}
 	if len(b.orders) > 0 {
 		parts := make([]string, len(b.orders))
 		for i, o := range b.orders {
@@ -419,20 +626,68 @@ func (b *Builder[T]) buildSelect(d dialect.Dialect, includeLimit bool) (string, 
 	return d.Rebind(sb.String()), args, nil
 }
 
-func (b *Builder[T]) buildWhere(_ dialect.Dialect) (string, []any, error) {
-	if len(b.wheres) == 0 {
-		return "", nil, nil
+func (b *Builder[T]) buildWhere(d dialect.Dialect) (string, []any, error) {
+	expr, args, err := b.buildWhereExpr(true, d)
+	if err != nil || expr == "" {
+		return "", args, err
 	}
-	parts := make([]string, 0, len(b.wheres))
-	args := make([]any, 0, len(b.wheres))
+	return " WHERE " + expr, args, nil
+}
+
+func (b *Builder[T]) buildWhereExpr(applySoftDelete bool, ds ...dialect.Dialect) (string, []any, error) {
+	var parts []string
+	var args []any
+
+	if applySoftDelete && b.meta != nil && b.meta.SoftDeleteCol != "" && b.trashedMode != 1 {
+		col := b.meta.SoftDeleteCol
+		if len(ds) > 0 && ds[0] != nil {
+			col = ds[0].QuoteIdentifier(col)
+			if len(b.joins) > 0 {
+				col = ds[0].QuoteIdentifier(b.meta.TableName) + "." + col
+			}
+		}
+		if b.trashedMode == 2 {
+			parts = append(parts, "("+col+" IS NOT NULL)")
+		} else {
+			parts = append(parts, "("+col+" IS NULL)")
+		}
+	}
+
+	var userExpr strings.Builder
 	for _, w := range b.wheres {
 		if w.err != nil {
 			return "", nil, w.err
 		}
-		parts = append(parts, "("+w.sql+")")
+		if userExpr.Len() > 0 {
+			if w.isOr {
+				userExpr.WriteString(" OR ")
+			} else {
+				userExpr.WriteString(" AND ")
+			}
+		}
+		userExpr.WriteString("(")
+		userExpr.WriteString(w.sql)
+		userExpr.WriteString(")")
 		args = append(args, w.args...)
 	}
-	return " WHERE " + strings.Join(parts, " AND "), args, nil
+
+	var expr strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			expr.WriteString(" AND ")
+		}
+		expr.WriteString(p)
+	}
+	if userExpr.Len() > 0 {
+		if expr.Len() > 0 {
+			expr.WriteString(" AND (")
+			expr.WriteString(userExpr.String())
+			expr.WriteString(")")
+		} else {
+			expr.WriteString(userExpr.String())
+		}
+	}
+	return expr.String(), args, nil
 }
 
 func (b *Builder[T]) resolveRead(ctx context.Context) (database.Queryer, dialect.Dialect, error) {
@@ -477,13 +732,6 @@ func (b *Builder[T]) resolveWrite(ctx context.Context) (database.Execer, dialect
 	return ex, resolveDialect(ctx, database.DBFromContext(ctx), b.dialect), nil
 }
 
-func resolveDBFromCtxOrNil(ctx context.Context) database.DB {
-	if db := database.DBFromContext(ctx); db != nil {
-		return db
-	}
-	return nil
-}
-
 func resolveDialect(_ context.Context, db database.DB, explicit dialect.Dialect) dialect.Dialect {
 	if explicit != nil {
 		return explicit
@@ -513,10 +761,32 @@ func flattenArgs(values []any) []any {
 }
 
 func (b *Builder[T]) eagerLoad(ctx context.Context, q database.Queryer, d dialect.Dialect, items []T) error {
-	for _, relName := range b.with {
-		rel, ok := findRelation(b.meta.Relations, relName)
+	return eagerLoadSlice(ctx, q, d, b.meta, reflect.ValueOf(items), b.with)
+}
+
+func eagerLoadSlice(ctx context.Context, q database.Queryer, d dialect.Dialect, parentMeta *model.ModelMeta, itemsVal reflect.Value, relations []string) error {
+	if itemsVal.Len() == 0 || len(relations) == 0 {
+		return nil
+	}
+
+	// Group top-level relation names and any nested dot-paths (e.g. "Posts.Comments").
+	order := make([]string, 0, len(relations))
+	nested := make(map[string][]string)
+	for _, relPath := range relations {
+		top, sub, hasSub := strings.Cut(relPath, ".")
+		if _, seen := nested[top]; !seen {
+			order = append(order, top)
+			nested[top] = nil
+		}
+		if hasSub && sub != "" {
+			nested[top] = append(nested[top], sub)
+		}
+	}
+
+	for _, relName := range order {
+		rel, ok := findRelation(parentMeta.Relations, relName)
 		if !ok {
-			return fmt.Errorf("repository: unknown relation %q on model %s", relName, b.meta.Name)
+			return fmt.Errorf("repository: unknown relation %q on model %s", relName, parentMeta.Name)
 		}
 		targetMeta := model.Inspect(reflect.Zero(rel.ElemType).Interface())
 		if targetMeta == nil || len(targetMeta.Fields) == 0 {
@@ -524,13 +794,14 @@ func (b *Builder[T]) eagerLoad(ctx context.Context, q database.Queryer, d dialec
 		}
 
 		if rel.Kind == "many_to_many" {
-			if err := b.eagerLoadManyToMany(ctx, q, d, rel, targetMeta, items); err != nil {
+			loadedSlice, err := eagerLoadManyToManySlice(ctx, q, d, parentMeta, rel, targetMeta, itemsVal, nested[relName])
+			_ = loadedSlice
+			if err != nil {
 				return err
 			}
 			continue
 		}
 
-		// Determine parent lookup column vs remote match column
 		parentKeyCol := rel.References
 		remoteKeyCol := rel.ForeignKey
 		if rel.Kind == "belongs_to" {
@@ -538,16 +809,23 @@ func (b *Builder[T]) eagerLoad(ctx context.Context, q database.Queryer, d dialec
 			remoteKeyCol = rel.References
 		}
 
-		parentFieldName := fieldNameForCol(b.meta.Fields, parentKeyCol)
+		parentFieldName := fieldNameForCol(parentMeta.Fields, parentKeyCol)
 		remoteFieldName := fieldNameForCol(targetMeta.Fields, remoteKeyCol)
 		if parentFieldName == "" || remoteFieldName == "" {
 			return fmt.Errorf("repository: relation %q missing key mapping (parent=%s, remote=%s)", relName, parentKeyCol, remoteKeyCol)
 		}
 
-		keys := make([]any, 0, len(items))
+		keys := make([]any, 0, itemsVal.Len())
 		seenKeys := make(map[any]struct{})
-		for i := range items {
-			keyVal := reflect.ValueOf(items[i]).FieldByName(parentFieldName).Interface()
+		for i := 0; i < itemsVal.Len(); i++ {
+			item := itemsVal.Index(i)
+			if item.Kind() == reflect.Ptr {
+				if item.IsNil() {
+					continue
+				}
+				item = item.Elem()
+			}
+			keyVal := item.FieldByName(parentFieldName).Interface()
 			if reflect.ValueOf(keyVal).IsZero() {
 				continue
 			}
@@ -580,12 +858,17 @@ func (b *Builder[T]) eagerLoad(ctx context.Context, q database.Queryer, d dialec
 		}
 
 		slicePtr := reflect.New(reflect.SliceOf(rel.ElemType))
-		scanErr := sqlscan.ScanAll(slicePtr.Interface(), rows)
-		if scanErr != nil {
+		if scanErr := sqlscan.ScanAll(slicePtr.Interface(), rows); scanErr != nil {
 			return scanErr
 		}
 
 		loadedSlice := slicePtr.Elem()
+		if subRels := nested[relName]; len(subRels) > 0 && loadedSlice.Len() > 0 {
+			if err := eagerLoadSlice(ctx, q, d, targetMeta, loadedSlice, subRels); err != nil {
+				return err
+			}
+		}
+
 		grouped := make(map[any][]reflect.Value)
 		for i := 0; i < loadedSlice.Len(); i++ {
 			elem := loadedSlice.Index(i)
@@ -593,8 +876,14 @@ func (b *Builder[T]) eagerLoad(ctx context.Context, q database.Queryer, d dialec
 			grouped[k] = append(grouped[k], elem)
 		}
 
-		for i := range items {
-			rv := reflect.ValueOf(&items[i]).Elem()
+		for i := 0; i < itemsVal.Len(); i++ {
+			rv := itemsVal.Index(i)
+			if rv.Kind() == reflect.Ptr {
+				if rv.IsNil() {
+					continue
+				}
+				rv = rv.Elem()
+			}
 			pKey := rv.FieldByName(parentFieldName).Interface()
 			matches := grouped[pKey]
 			if len(matches) == 0 {
@@ -626,6 +915,94 @@ func (b *Builder[T]) eagerLoad(ctx context.Context, q database.Queryer, d dialec
 	return nil
 }
 
+func (b *Builder[T]) loadWithCounts(ctx context.Context, q database.Queryer, d dialect.Dialect, items []T) error {
+	for _, relName := range b.withCounts {
+		rel, ok := findRelation(b.meta.Relations, relName)
+		if !ok {
+			return fmt.Errorf("repository: unknown relation %q on model %s", relName, b.meta.Name)
+		}
+		targetMeta := model.Inspect(reflect.Zero(rel.ElemType).Interface())
+		if targetMeta == nil {
+			return fmt.Errorf("repository: relation %q target type has no metadata", relName)
+		}
+
+		parentKeyCol := rel.References
+		remoteKeyCol := rel.ForeignKey
+		if rel.Kind == "belongs_to" {
+			parentKeyCol = rel.ForeignKey
+			remoteKeyCol = rel.References
+		}
+		parentFieldName := fieldNameForCol(b.meta.Fields, parentKeyCol)
+		if parentFieldName == "" {
+			return fmt.Errorf("repository: relation %q missing parent key mapping %s", relName, parentKeyCol)
+		}
+
+		keys := make([]any, 0, len(items))
+		seen := make(map[any]struct{})
+		for i := range items {
+			kv := reflect.ValueOf(items[i]).FieldByName(parentFieldName).Interface()
+			if reflect.ValueOf(kv).IsZero() {
+				continue
+			}
+			if _, ok := seen[kv]; !ok {
+				seen[kv] = struct{}{}
+				keys = append(keys, kv)
+			}
+		}
+		if len(keys) == 0 {
+			continue
+		}
+
+		rawQ := fmt.Sprintf("SELECT %s, COUNT(*) FROM %s WHERE %s IN (?) GROUP BY %s",
+			d.QuoteIdentifier(remoteKeyCol),
+			d.QuoteIdentifier(targetMeta.TableName),
+			d.QuoteIdentifier(remoteKeyCol),
+			d.QuoteIdentifier(remoteKeyCol),
+		)
+		inQ, inArgs, err := database.In(rawQ, keys)
+		if err != nil {
+			return err
+		}
+		rows, err := q.Query(ctx, d.Rebind(inQ), inArgs...)
+		if err != nil {
+			return err
+		}
+
+		counts := make(map[string]int64)
+		for rows.Next() {
+			var k any
+			var cnt int64
+			if scanErr := rows.Scan(&k, &cnt); scanErr != nil {
+				_ = rows.Close()
+				return scanErr
+			}
+			counts[fmt.Sprint(k)] = cnt
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		countFieldName := rel.FieldName + "Count"
+		for i := range items {
+			rv := reflect.ValueOf(&items[i]).Elem()
+			cf := rv.FieldByName(countFieldName)
+			if !cf.IsValid() || !cf.CanSet() {
+				continue
+			}
+			pKey := fmt.Sprint(rv.FieldByName(parentFieldName).Interface())
+			cnt := counts[pKey]
+			switch cf.Kind() {
+			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+				cf.SetInt(cnt)
+			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+				cf.SetUint(uint64(cnt))
+			}
+		}
+	}
+	return nil
+}
+
 func findRelation(rels []model.RelationMeta, name string) (model.RelationMeta, bool) {
 	for _, r := range rels {
 		if strings.EqualFold(r.FieldName, name) {
@@ -644,8 +1021,8 @@ func fieldNameForCol(fields []model.FieldMeta, col string) string {
 	return ""
 }
 
-func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer, d dialect.Dialect, rel model.RelationMeta, targetMeta *model.ModelMeta, items []T) error {
-	parentCol := b.meta.PrimaryCol
+func eagerLoadManyToManySlice(ctx context.Context, q database.Queryer, d dialect.Dialect, parentMeta *model.ModelMeta, rel model.RelationMeta, targetMeta *model.ModelMeta, itemsVal reflect.Value, subRels []string) (reflect.Value, error) {
+	parentCol := parentMeta.PrimaryCol
 	if parentCol == "" {
 		parentCol = "id"
 	}
@@ -653,16 +1030,23 @@ func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer
 	if targetCol == "" {
 		targetCol = targetMeta.PrimaryCol
 	}
-	parentField := fieldNameForCol(b.meta.Fields, parentCol)
+	parentField := fieldNameForCol(parentMeta.Fields, parentCol)
 	targetField := fieldNameForCol(targetMeta.Fields, targetCol)
 	if parentField == "" || targetField == "" {
-		return fmt.Errorf("repository: many_to_many %q missing key mapping", rel.FieldName)
+		return reflect.Value{}, fmt.Errorf("repository: many_to_many %q missing key mapping", rel.FieldName)
 	}
 
-	parentKeys := make([]any, 0, len(items))
+	parentKeys := make([]any, 0, itemsVal.Len())
 	seenParent := make(map[any]struct{})
-	for i := range items {
-		kv := reflect.ValueOf(items[i]).FieldByName(parentField).Interface()
+	for i := 0; i < itemsVal.Len(); i++ {
+		item := itemsVal.Index(i)
+		if item.Kind() == reflect.Ptr {
+			if item.IsNil() {
+				continue
+			}
+			item = item.Elem()
+		}
+		kv := item.FieldByName(parentField).Interface()
 		if reflect.ValueOf(kv).IsZero() {
 			continue
 		}
@@ -672,7 +1056,7 @@ func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer
 		}
 	}
 	if len(parentKeys) == 0 {
-		return nil
+		return reflect.Value{}, nil
 	}
 
 	pivQ := fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s IN (?)",
@@ -683,11 +1067,11 @@ func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer
 	)
 	inPivQ, pivArgs, err := database.In(pivQ, parentKeys)
 	if err != nil {
-		return err
+		return reflect.Value{}, err
 	}
 	pivRows, err := q.Query(ctx, d.Rebind(inPivQ), pivArgs...)
 	if err != nil {
-		return err
+		return reflect.Value{}, err
 	}
 
 	parentToTargetIDs := make(map[any][]any)
@@ -697,7 +1081,7 @@ func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer
 		var pID, rID any
 		if scanErr := pivRows.Scan(&pID, &rID); scanErr != nil {
 			_ = pivRows.Close()
-			return scanErr
+			return reflect.Value{}, scanErr
 		}
 		parentToTargetIDs[pID] = append(parentToTargetIDs[pID], rID)
 		if _, ok := seenTargets[rID]; !ok {
@@ -707,7 +1091,7 @@ func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer
 	}
 	_ = pivRows.Close()
 	if err := pivRows.Err(); err != nil || len(targetKeys) == 0 {
-		return err
+		return reflect.Value{}, err
 	}
 
 	cols := make([]string, len(targetMeta.Fields))
@@ -721,27 +1105,39 @@ func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer
 	)
 	inTQ, tArgs, err := database.In(tQ, targetKeys)
 	if err != nil {
-		return err
+		return reflect.Value{}, err
 	}
 	rows, err := q.Query(ctx, d.Rebind(inTQ), tArgs...)
 	if err != nil {
-		return err
+		return reflect.Value{}, err
 	}
 
 	slicePtr := reflect.New(reflect.SliceOf(rel.ElemType))
 	if scanErr := sqlscan.ScanAll(slicePtr.Interface(), rows); scanErr != nil {
-		return scanErr
+		return reflect.Value{}, scanErr
+	}
+
+	loaded := slicePtr.Elem()
+	if len(subRels) > 0 && loaded.Len() > 0 {
+		if err := eagerLoadSlice(ctx, q, d, targetMeta, loaded, subRels); err != nil {
+			return reflect.Value{}, err
+		}
 	}
 
 	byID := make(map[any]reflect.Value)
-	loaded := slicePtr.Elem()
 	for i := 0; i < loaded.Len(); i++ {
 		elem := loaded.Index(i)
 		byID[elem.FieldByName(targetField).Interface()] = elem
 	}
 
-	for i := range items {
-		rv := reflect.ValueOf(&items[i]).Elem()
+	for i := 0; i < itemsVal.Len(); i++ {
+		rv := itemsVal.Index(i)
+		if rv.Kind() == reflect.Ptr {
+			if rv.IsNil() {
+				continue
+			}
+			rv = rv.Elem()
+		}
 		pKey := rv.FieldByName(parentField).Interface()
 		rIDs := parentToTargetIDs[pKey]
 		if len(rIDs) == 0 {
@@ -763,5 +1159,5 @@ func (b *Builder[T]) eagerLoadManyToMany(ctx context.Context, q database.Queryer
 		}
 		rv.FieldByName(rel.FieldName).Set(destSlice)
 	}
-	return nil
+	return loaded, nil
 }

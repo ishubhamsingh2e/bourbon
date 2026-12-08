@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { DocsLayout } from 'fumadocs-ui/layouts/notebook';
+import { DocsLayout } from 'fumadocs-ui/layouts/docs';
 import { baseOptions } from '@/lib/layout.shared';
 import { source } from '@/lib/source';
 
@@ -11,10 +11,6 @@ export default function Layout({ children }: { children: ReactNode }) {
       tree={source.pageTree}
       {...base}
       links={[]}
-      nav={{
-        ...base.nav,
-        mode: 'top',
-      }}
       sidebar={{
         collapsible: true,
       }}

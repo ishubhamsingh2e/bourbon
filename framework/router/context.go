@@ -53,11 +53,6 @@ type Context struct {
 	RoutePath    string
 }
 
-// URLParam returns the URL parameter for key from this context.
-func (c *Context) URLParam(key string) string {
-	return c.URLParams.Get(key)
-}
-
 // Param satisfies core.ParamLookup.
 func (c *Context) Param(key string) string {
 	return c.URLParams.Get(key)
@@ -107,17 +102,6 @@ func RouteContext(ctx context.Context) *Context {
 	return val
 }
 
-// URLParamFromTransport extracts a URL parameter by key from a core.Transport.
-func URLParamFromTransport(t core.Transport, key string) string {
-	if t == nil {
-		return ""
-	}
-	if rctx, ok := t.UserValue(routeCtxKey).(*Context); ok && rctx != nil {
-		return rctx.URLParam(key)
-	}
-	return core.ParamFromTransport(t, key)
-}
-
 // TransportRouteContext returns the route Context stored on a core.Transport, or nil.
 func TransportRouteContext(t core.Transport) *Context {
 	if t == nil {
@@ -132,13 +116,8 @@ func URLParam(r *http.Request, key string) string {
 	if r == nil {
 		return ""
 	}
-	return URLParamFromCtx(r.Context(), key)
-}
-
-// URLParamFromCtx extracts a URL parameter by key from the context.
-func URLParamFromCtx(ctx context.Context, key string) string {
-	if rctx := RouteContext(ctx); rctx != nil {
-		return rctx.URLParam(key)
+	if rctx := RouteContext(r.Context()); rctx != nil {
+		return rctx.Param(key)
 	}
 	return ""
 }

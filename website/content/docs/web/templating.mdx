@@ -4,35 +4,40 @@ description: Render Go html/template pages with custom helpers, dev-mode live re
 icon: LayoutTemplate
 ---
 
-`framework/template` wraps Go’s `html/template` with `fs.FS` embedding for single-binary deployments and optional filesystem reloading during local development.
+`adapters/stdlib/template` implements `framework/view.Renderer` by wrapping Go’s `html/template` with `fs.FS` embedding for single-binary deployments and optional filesystem reloading during local development.
 
-## Configuring `template.Engine`
+## Configuring `template.Engine` (`template.Open`)
+
+Open templates cleanly with `template.Open(fsys, opts...)` (or `template.Config{...}.Open()`), which handles `fs.Sub` and returns any template parse errors at startup:
 
 ```go
 //go:embed templates static
 var assetsFS embed.FS
 
-tmplFS, _ := fs.Sub(assetsFS, "templates")
-staticFS, _ := fs.Sub(assetsFS, "static")
-
-views := template.New(tmplFS, "*.html", cfg.Environment == "development").
-	AddFunc("formatDate", func(t time.Time) string {
-		return t.Format("Jan 02, 2006")
-	})
+views, err := template.Open(assetsFS,
+	template.WithDir("templates"),
+	template.WithExtensions("*.html"),
+	template.WithDevMode(cfg.IsDev()),
+	template.WithDefaultLayout("layouts/base.html"),
+	template.WithFuncs(map[string]any{
+		"formatDate": func(t time.Time) string { return t.Format("Jan 02, 2006") },
+	}),
+)
+if err != nil {
+	return nil, err
+}
 
 app := core.New(
 	core.WithRenderer(views),
+	core.WithSharedView(map[string]any{"AppName": cfg.AppName}),
 )
-
-app.Use(middleware.Static(staticFS, middleware.StaticOptions{
-	Prefix: "/static",
-}))
 ```
 
-Render templates inside any controller via `c.View`:
+Render templates inside any controller via `c.View`, `c.ViewLayout`, or `eng.RenderString`:
 
 ```go
 func (h *TodoHandler) Index(c *core.Context) error {
+	c.ShareView("CurrentUser", currentUser)
 	todos, err := h.repo.List(c.Context())
 	if err != nil {
 		return err
@@ -43,5 +48,8 @@ func (h *TodoHandler) Index(c *core.Context) error {
 	})
 }
 ```
+
+- Use `c.ViewLayout(200, "layouts/print.html", "todos/show.html", data)` to override the layout per response.
+- Use `views.RenderString("emails/welcome.html", data)` (via `view.StringRenderer`) to render emails or fragments into a string.
 
 Prefer automatic `Accept` header / `?format=json` negotiation for dual HTML + JSON endpoints? Call `c.Respond(200, "todos/index.html", payload)` instead.

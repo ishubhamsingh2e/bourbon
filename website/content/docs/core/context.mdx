@@ -72,11 +72,20 @@ type LookupRes struct {
 	Items []string `json:"items"`
 }
 
-r.Get("/api/search", core.Typed(func(ctx context.Context, req LookupReq) (LookupRes, error) {
+r.Handle("/api/search", core.Typed(func(ctx context.Context, req LookupReq) (LookupRes, error) {
 	items := searchIndex(ctx, req.Query, req.Limit)
 	return LookupRes{Count: len(items), Items: items}, nil
 }))
 ```
+
+## Context, Background, Views & Storage Helpers
+
+`*core.Context` implements `context.Context` directly (`Deadline`, `Done`, `Err`, `Value`), so you can pass `c` directly to `task.Run(c, ...)`, `task.Both(c, ...)`, or `database.InTx(c, ...)`:
+
+- **Background tasks**: `c.Background(func(ctx context.Context) error { ... })` runs post-response work in a detached context tracked for graceful shutdown (and defers until commit inside `database.InTx`).
+- **Views & shared data**: `c.ShareView(key, val)` attaches per-request template variables merged into `c.View(code, name, data)` and `c.ViewLayout(code, layout, name, data)`.
+- **Storage streaming**: `c.StorageFile(key)` and `c.DownloadStorage(key, filename)` stream files directly from `App.Storage()` with inferred MIME types and `Content-Disposition` headers.
+
 
 `core.Typed` automatically calls `c.BindQuery` on `GET`/`HEAD`/`DELETE`, `c.Bind` on `POST`/`PUT`/`PATCH`, returns `204 No Content` when `Res` is an empty struct `struct{}`, and writes `200 OK` JSON otherwise.
 

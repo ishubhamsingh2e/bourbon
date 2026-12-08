@@ -22,7 +22,10 @@ export function EChart({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const clickHandlerRef = useRef(onItemClick);
-  clickHandlerRef.current = onItemClick;
+
+  useEffect(() => {
+    clickHandlerRef.current = onItemClick;
+  }, [onItemClick]);
 
   useEffect(() => {
     const el = containerRef.current;

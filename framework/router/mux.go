@@ -76,17 +76,8 @@ func (e *Engine[H]) With(mw ...MiddlewareFunc[H]) Router[H] {
 	return NewGroup(e, "", mw...)
 }
 
-// Group creates an inline route group with its own scoped middlewares.
-func (e *Engine[H]) Group(fn func(r Router[H])) Router[H] {
-	g := NewGroup(e, "")
-	if fn != nil {
-		fn(g)
-	}
-	return g
-}
-
-// Route creates a sub-router scoped to pattern.
-func (e *Engine[H]) Route(pattern string, fn func(r Router[H])) Router[H] {
+// Prefix creates a sub-router scoped to pattern.
+func (e *Engine[H]) Prefix(pattern string, fn func(r Router[H])) Router[H] {
 	g := NewGroup(e, pattern)
 	if fn != nil {
 		fn(g)
@@ -94,9 +85,49 @@ func (e *Engine[H]) Route(pattern string, fn func(r Router[H])) Router[H] {
 	return g
 }
 
-// Mount mounts an http.Handler onto the given path prefix.
+// Mount mounts an http.Handler onto the given path prefix, inheriting global middlewares.
 func (e *Engine[H]) Mount(pattern string, handler http.Handler) {
-	e.tree.InsertMount(pattern, handler)
+	e.mountWithMW(pattern, handler, nil)
+}
+
+func (e *Engine[H]) mountWithMW(pattern string, handler http.Handler, mws []MiddlewareFunc[H]) {
+	if handler == nil {
+		return
+	}
+	cleanPrefix := "/" + strings.Trim(pattern, "/")
+	if cleanPrefix == "/" {
+		cleanPrefix = ""
+	}
+	stripped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, cleanPrefix)
+		if p == "" || !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		r2 := new(http.Request)
+		*r2 = *r
+		urlCopy := *r.URL
+		r2.URL = &urlCopy
+		r2.URL.Path = p
+		handler.ServeHTTP(w, r2)
+	})
+
+	var entry *routeEntry[H]
+	var zero H
+	switch any(zero).(type) {
+	case core.HandlerFunc:
+		h := any(core.WrapHTTP(stripped)).(H)
+		if len(mws) > 0 {
+			h = wrapMiddlewareChain(h, mws)
+		}
+		entry = &routeEntry[H]{handler: h, pattern: pattern}
+	case http.HandlerFunc:
+		h := any(http.HandlerFunc(stripped)).(H)
+		if len(mws) > 0 {
+			h = wrapMiddlewareChain(h, mws)
+		}
+		entry = &routeEntry[H]{handler: h, pattern: pattern}
+	}
+	e.tree.InsertMountEntry(pattern, handler, entry)
 }
 
 // NotFound sets a custom 404 handler.
@@ -115,39 +146,53 @@ func (e *Engine[H]) MethodNotAllowed(h H) {
 	e.hasMethodNotAllowed = true
 }
 
-// Method registers a handler for a specific HTTP method.
+// Handle registers a handler for all HTTP methods on pattern.
+func (e *Engine[H]) Handle(pattern string, handler H) {
+	e.Method("*", pattern, handler)
+}
+
+// Method registers a handler for a specific HTTP method and pattern.
 func (e *Engine[H]) Method(method, pattern string, handler H) {
-	e.tree.Insert(method, pattern, handler)
+	normMethod := strings.ToUpper(strings.TrimSpace(method))
+	if normMethod == "" {
+		normMethod = "*"
+	}
+	e.tree.Insert(normMethod, pattern, handler)
+
 	info := RouteInfo{
-		Method:     method,
+		Method:     normMethod,
 		Pattern:    pattern,
 		ParamTypes: extractParamTypes(pattern),
+	}
+	if meta, ok := core.LookupTypedMeta(handler); ok {
+		info.RequestType = meta.RequestType
+		info.ResultType = meta.ResultType
 	}
 	e.mu.Lock()
 	e.routes = append(e.routes, info)
 	e.mu.Unlock()
 }
 
-// MethodFunc registers a handler for a specific HTTP method.
-func (e *Engine[H]) MethodFunc(method, pattern string, h H) {
-	e.Method(method, pattern, h)
+// Get registers a handler for HTTP GET requests.
+func (e *Engine[H]) Get(pattern string, handler H) { e.Method(http.MethodGet, pattern, handler) }
+
+// Post registers a handler for HTTP POST requests.
+func (e *Engine[H]) Post(pattern string, handler H) { e.Method(http.MethodPost, pattern, handler) }
+
+// Put registers a handler for HTTP PUT requests.
+func (e *Engine[H]) Put(pattern string, handler H) { e.Method(http.MethodPut, pattern, handler) }
+
+// Patch registers a handler for HTTP PATCH requests.
+func (e *Engine[H]) Patch(pattern string, handler H) { e.Method(http.MethodPatch, pattern, handler) }
+
+// Delete registers a handler for HTTP DELETE requests.
+func (e *Engine[H]) Delete(pattern string, handler H) {
+	e.Method(http.MethodDelete, pattern, handler)
 }
 
-// Handle registers a handler for all standard HTTP methods.
-func (e *Engine[H]) Handle(pattern string, handler H) {
-	methods := []string{
-		http.MethodGet, http.MethodPost, http.MethodPut,
-		http.MethodPatch, http.MethodDelete, http.MethodHead,
-		http.MethodOptions, http.MethodTrace, http.MethodConnect,
-		MethodQuery,
-	}
-	ptypes := extractParamTypes(pattern)
-	e.mu.Lock()
-	for _, m := range methods {
-		e.tree.Insert(m, pattern, handler)
-		e.routes = append(e.routes, RouteInfo{Method: m, Pattern: pattern, ParamTypes: ptypes})
-	}
-	e.mu.Unlock()
+// Options registers a handler for HTTP OPTIONS requests.
+func (e *Engine[H]) Options(pattern string, handler H) {
+	e.Method(http.MethodOptions, pattern, handler)
 }
 
 func extractParamTypes(pattern string) map[string]string {
@@ -237,67 +282,16 @@ func BuildPath(pattern string, params map[string]string) (string, error) {
 	return b.String(), nil
 }
 
-// HandleFunc registers a handler for all standard HTTP methods.
-func (e *Engine[H]) HandleFunc(pattern string, h H) {
-	e.Handle(pattern, h)
-}
-
-// Connect registers a CONNECT route.
-func (e *Engine[H]) Connect(pattern string, h H) {
-	e.Method(http.MethodConnect, pattern, h)
-}
-
-// Delete registers a DELETE route.
-func (e *Engine[H]) Delete(pattern string, h H) {
-	e.Method(http.MethodDelete, pattern, h)
-}
-
-// Get registers a GET route.
-func (e *Engine[H]) Get(pattern string, h H) {
-	e.Method(http.MethodGet, pattern, h)
-}
-
-// Head registers a HEAD route.
-func (e *Engine[H]) Head(pattern string, h H) {
-	e.Method(http.MethodHead, pattern, h)
-}
-
-// Options registers an OPTIONS route.
-func (e *Engine[H]) Options(pattern string, h H) {
-	e.Method(http.MethodOptions, pattern, h)
-}
-
-// Patch registers a PATCH route.
-func (e *Engine[H]) Patch(pattern string, h H) {
-	e.Method(http.MethodPatch, pattern, h)
-}
-
-// Post registers a POST route.
-func (e *Engine[H]) Post(pattern string, h H) {
-	e.Method(http.MethodPost, pattern, h)
-}
-
-// Put registers a PUT route.
-func (e *Engine[H]) Put(pattern string, h H) {
-	e.Method(http.MethodPut, pattern, h)
-}
-
-// Query registers a QUERY route.
-func (e *Engine[H]) Query(pattern string, h H) {
-	e.Method(MethodQuery, pattern, h)
-}
-
-// Trace registers a TRACE route.
-func (e *Engine[H]) Trace(pattern string, h H) {
-	e.Method(http.MethodTrace, pattern, h)
-}
-
-func (e *Engine[H]) wrapGlobal(h H, mws []MiddlewareFunc[H]) H {
+func wrapMiddlewareChain[H any](h H, mws []MiddlewareFunc[H]) H {
 	wrapped := h
 	for i := len(mws) - 1; i >= 0; i-- {
 		wrapped = mws[i](wrapped)
 	}
 	return wrapped
+}
+
+func (e *Engine[H]) wrapGlobal(h H, mws []MiddlewareFunc[H]) H {
+	return wrapMiddlewareChain(h, mws)
 }
 
 func (e *Engine[H]) resolveHandler(entry *routeEntry[H]) H {
@@ -344,34 +338,52 @@ func (e *Engine[H]) ServeTransport(t core.Transport) {
 
 	if rctx != nil {
 		res := e.tree.Search(method, path, &rctx.URLParams)
+		if res.mountEntry != nil {
+			rctx.RoutePattern = res.mountEntry.pattern
+			rctx.RoutePath = path
+			core.SetTransportRoutePattern(t, res.mountEntry.pattern)
+			core.SetTransportParamLookup(t, rctx)
+			e.dispatchFn(e.resolveHandler(res.mountEntry), t)
+			return
+		}
 		if res.mountServer != nil {
+			core.SetTransportRoutePattern(t, res.mountPrefix)
 			serveMountedHandler(t, res.mountServer)
 			return
 		}
 		if res.entry != nil {
 			rctx.RoutePattern = res.entry.pattern
 			rctx.RoutePath = path
+			core.SetTransportRoutePattern(t, res.entry.pattern)
 			core.SetTransportParamLookup(t, rctx)
 			e.dispatchFn(e.resolveHandler(res.entry), t)
 			return
 		}
-		e.dispatchMiss(res.hasRoute, t)
+		e.dispatchMiss(res.hasRoute, res.allowed, t)
 		return
 	}
 
 	var params RouteParams
 	res := e.tree.Search(method, path, &params)
 
-	if res.mountServer != nil {
+	if res.mountEntry != nil {
+		core.SetTransportRoutePattern(t, res.mountEntry.pattern)
 		if len(params.Keys) > 0 {
-			pctx := acquireRouteContext()
-			pctx.URLParams.Keys = append(pctx.URLParams.Keys, params.Keys...)
-			pctx.URLParams.Values = append(pctx.URLParams.Values, params.Values...)
-			t.SetUserValue(routeCtxKey, pctx)
-			core.SetTransportParamLookup(t, pctx)
-			serveMountedHandler(t, res.mountServer)
-			t.SetUserValue(routeCtxKey, nil)
-			releaseRouteContext(pctx)
+			dispatchWithRouteParams(t, &params, res.mountEntry.pattern, path, func() {
+				e.dispatchFn(e.resolveHandler(res.mountEntry), t)
+			})
+			return
+		}
+		e.dispatchFn(e.resolveHandler(res.mountEntry), t)
+		return
+	}
+
+	if res.mountServer != nil {
+		core.SetTransportRoutePattern(t, res.mountPrefix)
+		if len(params.Keys) > 0 {
+			dispatchWithRouteParams(t, &params, "", "", func() {
+				serveMountedHandler(t, res.mountServer)
+			})
 			return
 		}
 		serveMountedHandler(t, res.mountServer)
@@ -379,24 +391,31 @@ func (e *Engine[H]) ServeTransport(t core.Transport) {
 	}
 
 	if res.entry != nil {
+		core.SetTransportRoutePattern(t, res.entry.pattern)
 		if len(params.Keys) > 0 {
-			pctx := acquireRouteContext()
-			pctx.URLParams.Keys = append(pctx.URLParams.Keys, params.Keys...)
-			pctx.URLParams.Values = append(pctx.URLParams.Values, params.Values...)
-			pctx.RoutePattern = res.entry.pattern
-			pctx.RoutePath = path
-			t.SetUserValue(routeCtxKey, pctx)
-			core.SetTransportParamLookup(t, pctx)
-			e.dispatchFn(e.resolveHandler(res.entry), t)
-			t.SetUserValue(routeCtxKey, nil)
-			releaseRouteContext(pctx)
+			dispatchWithRouteParams(t, &params, res.entry.pattern, path, func() {
+				e.dispatchFn(e.resolveHandler(res.entry), t)
+			})
 			return
 		}
 		e.dispatchFn(e.resolveHandler(res.entry), t)
 		return
 	}
 
-	e.dispatchMiss(res.hasRoute, t)
+	e.dispatchMiss(res.hasRoute, res.allowed, t)
+}
+
+func dispatchWithRouteParams(t core.Transport, params *RouteParams, pattern, path string, fn func()) {
+	pctx := acquireRouteContext()
+	pctx.URLParams.Keys = append(pctx.URLParams.Keys, params.Keys...)
+	pctx.URLParams.Values = append(pctx.URLParams.Values, params.Values...)
+	pctx.RoutePattern = pattern
+	pctx.RoutePath = path
+	t.SetUserValue(routeCtxKey, pctx)
+	core.SetTransportParamLookup(t, pctx)
+	fn()
+	t.SetUserValue(routeCtxKey, nil)
+	releaseRouteContext(pctx)
 }
 
 func serveMountedHandler(t core.Transport, h http.Handler) {
@@ -412,7 +431,7 @@ func serveMountedHandler(t core.Transport, h http.Handler) {
 	_, _ = t.WriteString("transport does not support mounted http.Handler")
 }
 
-func (e *Engine[H]) dispatchMiss(hasRoute bool, t core.Transport) {
+func (e *Engine[H]) dispatchMiss(hasRoute bool, allowed []string, t core.Transport) {
 	e.mu.RLock()
 	mws := e.middlewares
 	nf := e.notFound
@@ -422,6 +441,9 @@ func (e *Engine[H]) dispatchMiss(hasRoute bool, t core.Transport) {
 	e.mu.RUnlock()
 
 	if hasRoute {
+		if len(allowed) > 0 {
+			t.SetHeader("Allow", strings.Join(allowed, ", "))
+		}
 		if hasMNA {
 			e.dispatchFn(e.wrapGlobal(mna, mws), t)
 			return

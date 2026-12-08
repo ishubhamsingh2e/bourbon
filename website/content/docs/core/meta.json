@@ -6,6 +6,7 @@
     "routing",
     "context",
     "middleware",
+    "concurrency-and-tasks",
     "validation-and-errors"
   ]
 }

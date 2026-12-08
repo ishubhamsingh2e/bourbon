@@ -33,4 +33,10 @@ func TestMetricsCollectorRecordingAndExpose(t *testing.T) {
 	if !strings.Contains(body, "bourbon_http_request_duration_seconds") {
 		t.Errorf("missing duration metric: %s", body)
 	}
+	if !strings.Contains(body, `bourbon_http_request_duration_seconds_bucket{le="+Inf"} 2`) {
+		t.Errorf("missing histogram +Inf bucket: %s", body)
+	}
+	if !strings.Contains(body, "bourbon_http_requests_in_flight 0") {
+		t.Errorf("missing in_flight gauge: %s", body)
+	}
 }

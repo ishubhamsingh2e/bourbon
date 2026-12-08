@@ -177,6 +177,12 @@ func (g *GoRunner) Migrate(ctx context.Context) error {
 	if g.db == nil {
 		return errors.New("migrator: db cannot be nil")
 	}
+	unlock, err := AcquireAdvisoryLock(ctx, g.db, g.dialect, "bourbon_go_migrations_"+g.table)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unlock() }()
+
 	if err := g.ensureTable(ctx); err != nil {
 		return err
 	}
@@ -200,17 +206,25 @@ func (g *GoRunner) Migrate(ctx context.Context) error {
 			return fmt.Errorf("migrator: migration %d_%s has nil Up function", m.Version, m.Name)
 		}
 
-		if err := g.runOne(ctx, m.Up); err != nil {
-			return fmt.Errorf("migrator: failed applying %d_%s: %w", m.Version, m.Name, err)
-		}
-
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", m.Version, m.Name)))
 		ins := g.dialect.Rebind(fmt.Sprintf(
 			"INSERT INTO %s (version, name, batch, checksum, applied_at) VALUES (?, ?, ?, ?, ?)",
 			g.table,
 		))
-		if _, err := g.db.Exec(ctx, ins, m.Version, m.Name, nextBatch, hex.EncodeToString(sum[:]), time.Now().UTC()); err != nil {
-			return fmt.Errorf("migrator: failed recording migration %d_%s: %w", m.Version, m.Name, err)
+		if err := g.runOne(ctx, func(txCtx context.Context) error {
+			if err := m.Up(txCtx); err != nil {
+				return fmt.Errorf("migrator: failed applying %d_%s: %w", m.Version, m.Name, err)
+			}
+			ex := database.ExecerFrom(txCtx)
+			if ex == nil {
+				ex = g.db
+			}
+			if _, err := ex.Exec(txCtx, ins, m.Version, m.Name, nextBatch, hex.EncodeToString(sum[:]), time.Now().UTC()); err != nil {
+				return fmt.Errorf("migrator: failed recording migration %d_%s: %w", m.Version, m.Name, err)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -272,12 +286,18 @@ func (g *GoRunner) rollbackOne(ctx context.Context, m GoMigration) error {
 	if m.Down == nil {
 		return fmt.Errorf("migrator: migration %d_%s is forward-only (no Down handler)", m.Version, m.Name)
 	}
-	if err := g.runOne(ctx, m.Down); err != nil {
-		return fmt.Errorf("migrator: failed rolling back %d_%s: %w", m.Version, m.Name, err)
-	}
 	del := g.dialect.Rebind(fmt.Sprintf("DELETE FROM %s WHERE version = ?", g.table))
-	_, err := g.db.Exec(ctx, del, m.Version)
-	return err
+	return g.runOne(ctx, func(txCtx context.Context) error {
+		if err := m.Down(txCtx); err != nil {
+			return fmt.Errorf("migrator: failed rolling back %d_%s: %w", m.Version, m.Name, err)
+		}
+		ex := database.ExecerFrom(txCtx)
+		if ex == nil {
+			ex = g.db
+		}
+		_, err := ex.Exec(txCtx, del, m.Version)
+		return err
+	})
 }
 
 func (g *GoRunner) runOne(ctx context.Context, fn func(context.Context) error) error {

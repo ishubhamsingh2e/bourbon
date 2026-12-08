@@ -4,7 +4,7 @@ description: Compose built-in recovery, logging, CORS, CSRF, rate limiting, secu
 icon: Shield
 ---
 
-Bourbon middleware uses the signature `func(next core.HandlerFunc) core.HandlerFunc` (`core.MiddlewareFunc`), executing sequentially around downstream handlers with direct access to returned errors.
+Bourbon middleware compiles to `core.HTTPMiddleware` (`core.MiddlewareFunc[core.HandlerFunc]`), executing sequentially around downstream handlers with direct access to returned errors. Use `core.Middleware` (or `router.Middleware`) to write custom middleware as a flat `(c, next)` function without nested closures.
 
 ## Applying Middleware
 
@@ -35,7 +35,7 @@ app.Use(middleware.Defaults(log)...)
 | --- | --- | --- |
 | Panic Recovery | `middleware.Recovery(log)` | Catches handler panics, logs stack traces, returns safe `500` |
 | Structured Logger | `middleware.Logger(log)` | Logs method, path, status, latency, and request ID via `slog` |
-| Request ID | `middleware.RequestID()` | Injects/propagates `X-Request-ID`; read via `middleware.GetReqID(ctx)` |
+| Request ID | `middleware.RequestID()` | Injects/propagates `X-Request-ID` on request/response headers |
 | DB Context | `middleware.WithDB(db)` | Attaches `database.DB` into `c.Context()` for repositories |
 | CORS | `middleware.CORS(opts...)` | Pre-flight & response origin/method/header enforcement |
 | Security Headers | `middleware.SecurityHeaders(opts...)` | Sets CSP, `X-Frame-Options`, `Referrer-Policy`, `X-Content-Type-Options` |
@@ -43,21 +43,26 @@ app.Use(middleware.Defaults(log)...)
 | Rate Limiter | `middleware.RateLimit(opts)` | Per-IP token-bucket rate limiting with `Retry-After` |
 | Request Timeout | `middleware.Timeout(duration)` | Context deadline propagation for downstream I/O |
 | Static Assets | `middleware.Static(fsys, opts...)` | Serves embedded `fs.FS` bundles (SPA/CSS/JS) cleanly |
-| Session Store | `middleware.Session(store, opts...)` | Cookie-backed session loading & persistence (`memstore`) |
+| Session Store | `middleware.Session(store, opts...)` | Cookie-backed session loading & persistence (`adapters/stdlib/session/memstore`) |
 | Auth & RBAC | `RequireAuth`, `RequireRole`, `RequirePermission`, `RequireCan` | Enforces guards and permission/policy rules |
-| `net/http` Bridge | `middleware.AdaptHTTP(fn)` | Wraps standard `func(http.Handler) http.Handler` middleware |
 
 ## Authoring Custom Middleware
 
 ```go
-func TimingHeader() core.MiddlewareFunc {
-	return func(next core.HandlerFunc) core.HandlerFunc {
-		return func(c *core.Context) error {
-			start := time.Now()
-			err := next(c)
-			c.SetHeader("X-Response-Time", time.Since(start).String())
-			return err
-		}
-	}
+func TimingHeader() core.HTTPMiddleware {
+	return core.Middleware(func(c *core.Context, next core.HandlerFunc) error {
+		start := time.Now()
+		err := next(c)
+		c.SetHeader("X-Response-Time", time.Since(start).String())
+		return err
+	})
 }
 ```
+
+## Security & Rate Limiting Upgrades
+
+- **`router.CSRF(...)`**: Enforces browser Fetch Metadata (`Sec-Fetch-Site`) by default (`EnableFetchMetadata: true`, `AllowSameSite`, `TrustedOrigins`) alongside HMAC-bound double-submit cookies.
+- **`router.CORS(...)`**: Supports dynamic `AllowOriginFunc func(origin string) bool` and automatically emits `Vary: Origin` for non-wildcard origins.
+- **`router.SecurityHeaders(...)`**: Supports `ContentSecurityPolicy`, per-request `CSPNonce: true` (`router.CSPNonce(c)`), `PermissionsPolicy`, and `CrossOriginOpenerPolicy`.
+- **`router.RateLimit(...)`**: Accepts an optional distributed `RateLimitStore` (`Increment(ctx, key, ttl) (int64, error)`) for multi-instance deployments.
+

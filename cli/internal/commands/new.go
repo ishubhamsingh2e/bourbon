@@ -146,20 +146,17 @@ func newNewCmd() *cobra.Command {
 				})
 			}
 
-			// 3. Create Project Directory
 			if err := os.MkdirAll(targetDir, 0755); err != nil {
 				return fmt.Errorf("failed creating directory '%s': %w", targetDir, err)
 			}
 
 			eng := generator.New()
 
-			// 4. Build and Write Manifest (bourbon.yaml)
 			manifest := config.DefaultManifest(projectName, module, selectedProfile, selectedStructure)
 			if err := os.WriteFile(filepath.Join(targetDir, "bourbon.yaml"), []byte(manifest.FormatYAML()), 0644); err != nil {
 				return fmt.Errorf("failed writing bourbon.yaml: %w", err)
 			}
 
-			// 5. Compute default URLs based on choices
 			defaultDBURL := ""
 			switch selectedDB {
 			case "sqlite":
@@ -170,7 +167,6 @@ func newNewCmd() *cobra.Command {
 				defaultDBURL = fmt.Sprintf("root:root@tcp(localhost:3306)/%s_dev?parseTime=true", eng.RenderString("snake", projectName))
 			}
 
-			// 6. Dynamically build .env and .env.example with only selected options
 			var envBuf strings.Builder
 			envBuf.WriteString(fmt.Sprintf("APP_NAME=%s\nAPP_ENV=development\nPORT=8080\nHOST=0.0.0.0\n", projectName))
 
@@ -196,8 +192,7 @@ func newNewCmd() *cobra.Command {
 			_ = os.WriteFile(filepath.Join(targetDir, ".env"), []byte(envContent), 0644)
 			_ = os.WriteFile(filepath.Join(targetDir, ".env.example"), []byte(envContent), 0644)
 
-			// 7. Write go.mod
-			goModContent := fmt.Sprintf("module %s\n\ngo 1.25.0\n\nrequire (\n\tgithub.com/ishubhamsingh2e/bourbon/framework v%s\n", module, Version)
+			goModContent := fmt.Sprintf("module %s\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/ishubhamsingh2e/bourbon/framework v%s\n\tgithub.com/ishubhamsingh2e/bourbon/adapters/stdlib v%s\n", module, Version, Version)
 			if selectedDB == "sqlite" || selectedDB == "postgres" || selectedDB == "mysql" {
 				goModContent += fmt.Sprintf("\tgithub.com/ishubhamsingh2e/bourbon/adapters/%s v%s\n", selectedDB, Version)
 			}
@@ -206,6 +201,7 @@ func newNewCmd() *cobra.Command {
 			if root := os.Getenv("BOURBON_ROOT"); root != "" {
 				if absRoot, err := filepath.Abs(root); err == nil {
 					goModContent += fmt.Sprintf("\nreplace github.com/ishubhamsingh2e/bourbon/framework => %s\n", filepath.Join(absRoot, "framework"))
+					goModContent += fmt.Sprintf("replace github.com/ishubhamsingh2e/bourbon/adapters/stdlib => %s\n", filepath.Join(absRoot, "adapters", "stdlib"))
 					if selectedDB == "sqlite" || selectedDB == "postgres" || selectedDB == "mysql" {
 						goModContent += fmt.Sprintf("replace github.com/ishubhamsingh2e/bourbon/adapters/%s => %s\n", selectedDB, filepath.Join(absRoot, "adapters", selectedDB))
 					}
@@ -216,107 +212,62 @@ func newNewCmd() *cobra.Command {
 				return fmt.Errorf("failed writing go.mod: %w", err)
 			}
 
-			// 8. Create config/ directory and settings.go tailored strictly to selected options
 			cfgDir := filepath.Join(targetDir, "config")
 			if err := os.MkdirAll(cfgDir, 0755); err != nil {
 				return err
 			}
 
 			var structFields strings.Builder
-			var driverMethods strings.Builder
 
 			structFields.WriteString(fmt.Sprintf("	AppName     string `env:\"APP_NAME,default=%s\"`\n", projectName))
 			structFields.WriteString("	Environment string `env:\"APP_ENV,default=development\"`\n")
 			structFields.WriteString("	Port        int    `env:\"PORT,default=8080\"`\n")
 			structFields.WriteString("	Host        string `env:\"HOST,default=0.0.0.0\"`\n")
+			structFields.WriteString("	StorageDir  string `env:\"STORAGE_DIR,default=storage/uploads\"`\n")
 
 			if selectedDB != "none" && selectedDB != "" {
 				structFields.WriteString(fmt.Sprintf("	DatabaseURL string `env:\"DATABASE_URL,default=%s\"`\n", defaultDBURL))
-				switch selectedDB {
-				case "sqlite":
-					driverMethods.WriteString(`// DBDriver returns the configured database driver provider.
-func (s *Settings) DBDriver() database.Driver {
-	return sqlite.Config{
-		DSN: s.DatabaseURL,
-	}
-}
-
-`)
-				case "postgres":
-					driverMethods.WriteString(`// DBDriver returns the configured database driver provider.
-func (s *Settings) DBDriver() database.Driver {
-	return postgres.Config{
-		DSN: s.DatabaseURL,
-	}
-}
-
-`)
-				case "mysql":
-					driverMethods.WriteString(`// DBDriver returns the configured database driver provider.
-func (s *Settings) DBDriver() database.Driver {
-	return mysql.Config{
-		DSN: s.DatabaseURL,
-	}
-}
-
-`)
-				}
-			} else {
-				driverMethods.WriteString(`// DBDriver returns nil when no database is configured.
-func (s *Settings) DBDriver() database.Driver {
-	return nil
-}
-
-`)
 			}
 
-			driverMethods.WriteString(`// CacheDriver returns the configured cache driver provider.
-func (s *Settings) CacheDriver() cache.Driver {
-	return memcache.Config{
-		CleanupInterval: 1 * time.Minute,
-	}
-}
-
-// StorageDriver returns the configured file storage driver provider.
-func (s *Settings) StorageDriver() storage.Driver {
-	return localfs.Config{
-		RootDir: "storage/uploads",
-		BaseURL: "/storage",
-	}
-}
-
-// EventDriver returns the configured event bus driver provider.
-func (s *Settings) EventDriver() events.Driver {
-	return inprocess.Config{
-		BufferSize: 1024,
-	}
-}
-`)
-
 			dbImport := ""
+			dbWire := ""
+			dbOpenMig := ""
 			switch selectedDB {
 			case "sqlite":
 				dbImport = "\t\"github.com/ishubhamsingh2e/bourbon/adapters/sqlite\"\n"
+				dbWire = `	db, err = core.OpenTracked(closers, sqlite.Config{DSN: cfg.DatabaseURL})
+	if err != nil {
+		_ = closers.Close(context.Background())
+		return nil, nil, fmt.Errorf("open sqlite: %w", err)
+	}
+`
+				dbOpenMig = `db, err := sqlite.Open(sqlite.Config{DSN: cfg.DatabaseURL})`
 			case "postgres":
 				dbImport = "\t\"github.com/ishubhamsingh2e/bourbon/adapters/postgres\"\n"
+				dbWire = `	db, err = core.OpenTracked(closers, postgres.Config{DSN: cfg.DatabaseURL})
+	if err != nil {
+		_ = closers.Close(context.Background())
+		return nil, nil, fmt.Errorf("open postgres: %w", err)
+	}
+`
+				dbOpenMig = `db, err := postgres.Open(postgres.Config{DSN: cfg.DatabaseURL})`
 			case "mysql":
 				dbImport = "\t\"github.com/ishubhamsingh2e/bourbon/adapters/mysql\"\n"
+				dbWire = `	db, err = core.OpenTracked(closers, mysql.Config{DSN: cfg.DatabaseURL})
+	if err != nil {
+		_ = closers.Close(context.Background())
+		return nil, nil, fmt.Errorf("open mysql: %w", err)
+	}
+`
+				dbOpenMig = `db, err := mysql.Open(mysql.Config{DSN: cfg.DatabaseURL})`
 			}
 
 			settingsTmpl := fmt.Sprintf(`package config
 
 import (
 	"strconv"
-	"time"
 
-	"github.com/ishubhamsingh2e/bourbon/framework/cache"
-	"github.com/ishubhamsingh2e/bourbon/framework/cache/memcache"
 	"github.com/ishubhamsingh2e/bourbon/framework/config"
-%s	"github.com/ishubhamsingh2e/bourbon/framework/database"
-	"github.com/ishubhamsingh2e/bourbon/framework/events"
-	"github.com/ishubhamsingh2e/bourbon/framework/events/inprocess"
-	"github.com/ishubhamsingh2e/bourbon/framework/storage"
-	"github.com/ishubhamsingh2e/bourbon/framework/storage/localfs"
 )
 
 // Settings represents the strongly-typed application configuration.
@@ -336,7 +287,11 @@ func (s *Settings) Addr() string {
 	return s.Host + ":" + strconv.Itoa(s.Port)
 }
 
-%s`, dbImport, structFields.String(), driverMethods.String())
+// IsDev reports whether the application is running in development mode.
+func (s *Settings) IsDev() bool {
+	return s.Environment == "development"
+}
+`, structFields.String())
 
 			settingsCode, err := eng.RenderGo(settingsTmpl, nil)
 			if err != nil {
@@ -344,89 +299,6 @@ func (s *Settings) Addr() string {
 			}
 			_ = os.WriteFile(filepath.Join(cfgDir, "settings.go"), settingsCode, 0644)
 
-			// 9. Scaffold internal/platform/container.go
-			platDir := filepath.Join(targetDir, "internal", "platform")
-			_ = os.MkdirAll(platDir, 0755)
-
-			platTmpl := `package platform
-
-import (
-	"fmt"
-
-	"github.com/ishubhamsingh2e/bourbon/framework/cache"
-	"github.com/ishubhamsingh2e/bourbon/framework/database"
-	"github.com/ishubhamsingh2e/bourbon/framework/events"
-	"github.com/ishubhamsingh2e/bourbon/framework/mail/devmail"
-	"github.com/ishubhamsingh2e/bourbon/framework/observability"
-	"github.com/ishubhamsingh2e/bourbon/framework/storage"
-	"{{.Module}}/config"
-)
-
-// Container manages all technical infrastructure adapters and connection pools.
-type Container struct {
-	DB      database.DB
-	Cache   cache.Cache
-	Bus     events.Bus
-	Mailer  *devmail.Mailer
-	Metrics *observability.MetricsCollector
-	Storage storage.Storage
-}
-
-// NewContainer initializes infrastructure adapters according to application settings.
-func NewContainer(cfg *config.Settings) (*Container, error) {
-	var db database.DB
-	if driver := cfg.DBDriver(); driver != nil {
-		var err error
-		db, err = driver.Open()
-		if err != nil {
-			return nil, fmt.Errorf("failed opening database: %w", err)
-		}
-	}
-
-	var ca cache.Cache
-	if driver := cfg.CacheDriver(); driver != nil {
-		var err error
-		ca, err = driver.Open()
-		if err != nil {
-			return nil, fmt.Errorf("failed opening cache: %w", err)
-		}
-	}
-
-	var st storage.Storage
-	if driver := cfg.StorageDriver(); driver != nil {
-		var err error
-		st, err = driver.Open()
-		if err != nil {
-			return nil, fmt.Errorf("failed opening storage: %w", err)
-		}
-	}
-
-	var bus events.Bus
-	if driver := cfg.EventDriver(); driver != nil {
-		var err error
-		bus, err = driver.Open()
-		if err != nil {
-			return nil, fmt.Errorf("failed opening event bus: %w", err)
-		}
-	}
-
-	mailer := devmail.New()
-	metrics := observability.NewMetricsCollector()
-
-	return &Container{
-		DB:      db,
-		Cache:   ca,
-		Bus:     bus,
-		Mailer:  mailer,
-		Metrics: metrics,
-		Storage: st,
-	}, nil
-}
-`
-			platBytes, _ := eng.RenderGo(platTmpl, map[string]string{"Module": module})
-			_ = os.WriteFile(filepath.Join(platDir, "container.go"), platBytes, 0644)
-
-			// 10. Scaffold internal/modules/system/routes.go
 			sysDir := filepath.Join(targetDir, "internal", "modules", "system")
 			_ = os.MkdirAll(sysDir, 0755)
 
@@ -437,14 +309,14 @@ import (
 	"time"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
+	"github.com/ishubhamsingh2e/bourbon/framework/observability"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
 	"{{.Module}}/config"
-	"{{.Module}}/internal/platform"
 )
 
 // RegisterRoutes mounts all system and diagnostics endpoints.
-func RegisterRoutes(r router.Router[core.HandlerFunc], cfg *config.Settings, plat *platform.Container) {
-	r.Get("/healthz", func(c *core.Context) error {
+func RegisterRoutes(r router.Router[core.HandlerFunc], cfg *config.Settings, metrics *observability.MetricsCollector) {
+	r.Handle("/healthz", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{
 			"status":  "healthy",
 			"service": cfg.AppName,
@@ -453,66 +325,85 @@ func RegisterRoutes(r router.Router[core.HandlerFunc], cfg *config.Settings, pla
 		})
 	})
 
-	r.Get("/readyz", func(c *core.Context) error {
+	r.Handle("/readyz", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ready"})
 	})
 
-	if plat.Metrics != nil {
-		r.Get("/metrics", core.WrapHTTP(http.HandlerFunc(plat.Metrics.ServeHTTP)))
+	if metrics != nil {
+		r.Handle("/metrics", core.WrapHTTP(http.HandlerFunc(metrics.ServeHTTP)))
 	}
 }
 `
 			sysBytes, _ := eng.RenderGo(sysTmpl, map[string]string{"Module": module})
 			_ = os.WriteFile(filepath.Join(sysDir, "routes.go"), sysBytes, 0644)
 
-			// 11. Write main.go (Clean Entrypoint with Enterprise Layout)
 			var mainGoTmpl string
 			if selectedStructure == "feature" {
-				mainGoTmpl = `package main
+				mainGoTmpl = fmt.Sprintf(`package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
 
+%s	"github.com/ishubhamsingh2e/bourbon/adapters/stdlib/storage/localfs"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
+	"github.com/ishubhamsingh2e/bourbon/framework/database"
+	"github.com/ishubhamsingh2e/bourbon/framework/observability"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
 	"{{.Module}}/config"
 	"{{.Module}}/internal/modules/system"
 	"{{.Module}}/internal/modules/users"
-	"{{.Module}}/internal/platform"
 )
+
+// BuildApp opens infrastructure adapters, wires middleware, and mounts module routes.
+func BuildApp(cfg *config.Settings, log *slog.Logger) (*core.App, *core.Closers, error) {
+	closers := core.NewClosers()
+	var db database.DB
+	var err error
+%s
+	st, err := core.OpenTracked(closers, localfs.Config{RootDir: cfg.StorageDir, BaseURL: "/storage"})
+	if err != nil {
+		_ = closers.Close(context.Background())
+		return nil, nil, fmt.Errorf("open localfs: %%w", err)
+	}
+
+	metrics := observability.NewMetricsCollector()
+	userRepo := users.NewRepository(db)
+	userService := users.NewService(userRepo)
+
+	application := router.NewApp(
+		core.WithAddr(cfg.Addr()),
+		core.WithStorage(st),
+		core.WithStandardErrors(log),
+	)
+
+	application.Use(router.Defaults(log)...)
+	if db != nil {
+		application.Use(router.WithDB(db))
+	}
+	application.Use(
+		router.Timeout(30*time.Second),
+		metrics.Middleware(),
+	)
+
+	system.RegisterRoutes(application.Router(), cfg, metrics)
+	users.RegisterRoutes(application.Router(), userService)
+	return application, closers, nil
+}
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := config.Load()
 
-	plat, err := platform.NewContainer(cfg)
+	application, closers, err := BuildApp(cfg, log)
 	if err != nil {
-		log.Error("failed initializing platform", "err", err)
+		log.Error("failed initializing app", "err", err)
 		os.Exit(1)
 	}
-
-	userRepo := users.NewRepository(plat.DB)
-	userService := users.NewService(userRepo)
-
-	application := router.NewApp(
-		core.WithAddr(cfg.Addr()),
-		core.WithStandardErrors(log),
-	)
-
-	application.Use(router.Defaults(log)...)
-	if plat.DB != nil {
-		application.Use(router.WithDB(plat.DB))
-	}
-	application.Use(router.Timeout(30 * time.Second))
-	if plat.Metrics != nil {
-		application.Use(plat.Metrics.Middleware())
-	}
-
-	system.RegisterRoutes(application.Router(), cfg, plat)
-	users.RegisterRoutes(application.Router(), userService)
+	defer func() { _ = closers.Close(context.Background()) }()
 
 	log.Info("starting server", "app", cfg.AppName, "addr", cfg.Addr())
 	if err := application.Run(context.Background()); err != nil {
@@ -520,7 +411,7 @@ func main() {
 		os.Exit(1)
 	}
 }
-`
+`, dbImport, dbWire)
 			} else {
 				mainGoTmpl = `package main
 
@@ -547,22 +438,21 @@ func main() {
 
 	application.Use(router.Defaults(log)...)
 
-	application.Router().Get("/healthz", func(c *core.Context) error {
+	application.Router().Handle("/healthz", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{
 			"status":  "healthy",
 			"service": cfg.AppName,
 			"env":     cfg.Environment,
 		})
 	})
-	application.Router().Get("/readyz", func(c *core.Context) error {
+	application.Router().Handle("/readyz", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ready"})
 	})
 
 	usersCtrl := controllers.NewUsersController()
-	application.Router().Route("/users", func(g router.Router[core.HandlerFunc]) {
-		g.Get("/", usersCtrl.Index)
-		g.Post("/", usersCtrl.Create)
-		g.Get("/{id}", usersCtrl.Show)
+	application.Router().Prefix("/users", func(g router.Router[core.HandlerFunc]) {
+		g.Handle("/", router.Methods(router.MethodHandlers{Get: usersCtrl.Index, Post: usersCtrl.Create}))
+		g.Handle("/{id}", router.Methods(router.MethodHandlers{Get: usersCtrl.Show}))
 	})
 
 	log.Info("starting server", "app", cfg.AppName, "addr", cfg.Addr())
@@ -584,63 +474,56 @@ func main() {
 				return fmt.Errorf("failed writing main.go: %w", err)
 			}
 
-			// 12. Write main_test.go
 			var testGoTmpl string
 			if selectedStructure == "feature" {
 				testGoTmpl = `package main
 
 import (
+	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
-	"github.com/valyala/fasthttp"
 	"{{.Module}}/config"
-	"{{.Module}}/internal/modules/system"
-	"{{.Module}}/internal/modules/users"
-	"{{.Module}}/internal/platform"
 )
 
-func setupTestApp() *core.App {
+func setupTestApp(t *testing.T) *core.App {
+	t.Helper()
 	cfg := config.Load()
-	plat, _ := platform.NewContainer(cfg)
-	userRepo := users.NewRepository(plat.DB)
-	userService := users.NewService(userRepo)
-
-	application := core.New()
-	system.RegisterRoutes(application.Router(), cfg, plat)
-	users.RegisterRoutes(application.Router(), userService)
+	application, closers, err := BuildApp(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatalf("BuildApp failed: %v", err)
+	}
+	t.Cleanup(func() { _ = closers.Close(t.Context()) })
 	return application
 }
 
 func TestHealthEndpoint(t *testing.T) {
-	application := setupTestApp()
-	var ctx fasthttp.RequestCtx
-	ctx.Request.Header.SetMethod(http.MethodGet)
-	ctx.Request.SetRequestURI("/healthz")
-	application.ServeFastHTTP(&ctx)
+	application := setupTestApp(t)
+	rec := httptest.NewRecorder()
+	application.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 
-	if ctx.Response.StatusCode() != http.StatusOK {
-		t.Errorf("expected 200 OK, got: %d", ctx.Response.StatusCode())
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK, got: %d", rec.Code)
 	}
-	if !strings.Contains(string(ctx.Response.Body()), "healthy") {
-		t.Errorf("expected body to contain 'healthy', got: %s", string(ctx.Response.Body()))
+	if !strings.Contains(rec.Body.String(), "healthy") {
+		t.Errorf("expected body to contain 'healthy', got: %s", rec.Body.String())
 	}
 }
 
 func TestUsersEndpoint(t *testing.T) {
-	application := setupTestApp()
-	var ctx fasthttp.RequestCtx
-	ctx.Request.Header.SetMethod(http.MethodGet)
-	ctx.Request.SetRequestURI("/users")
-	application.ServeFastHTTP(&ctx)
+	application := setupTestApp(t)
+	rec := httptest.NewRecorder()
+	application.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/users", nil))
 
-	if ctx.Response.StatusCode() != http.StatusOK {
-		t.Errorf("expected 200 OK, got: %d", ctx.Response.StatusCode())
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK, got: %d", rec.Code)
 	}
-	if !strings.Contains(string(ctx.Response.Body()), "users") {
-		t.Errorf("expected body to contain 'users', got: %s", string(ctx.Response.Body()))
+	if !strings.Contains(rec.Body.String(), "users") {
+		t.Errorf("expected body to contain 'users', got: %s", rec.Body.String())
 	}
 }
 `
@@ -649,58 +532,53 @@ func TestUsersEndpoint(t *testing.T) {
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/router"
-	"github.com/valyala/fasthttp"
 	"{{.Module}}/controllers"
 )
 
 func setupTestApp() *core.App {
 	application := core.New()
 
-	application.Router().Get("/healthz", func(c *core.Context) error {
+	application.Router().Handle("/healthz", func(c *core.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "healthy"})
 	})
 
 	usersCtrl := controllers.NewUsersController()
-	application.Router().Route("/users", func(g router.Router[core.HandlerFunc]) {
-		g.Get("/", usersCtrl.Index)
-		g.Post("/", usersCtrl.Create)
-		g.Get("/{id}", usersCtrl.Show)
+	application.Router().Prefix("/users", func(g router.Router[core.HandlerFunc]) {
+		g.Handle("/", router.Methods(router.MethodHandlers{Get: usersCtrl.Index, Post: usersCtrl.Create}))
+		g.Handle("/{id}", router.Methods(router.MethodHandlers{Get: usersCtrl.Show}))
 	})
 	return application
 }
 
 func TestHealthEndpoint(t *testing.T) {
 	application := setupTestApp()
-	var ctx fasthttp.RequestCtx
-	ctx.Request.Header.SetMethod(http.MethodGet)
-	ctx.Request.SetRequestURI("/healthz")
-	application.Router().ServeFastHTTP(&ctx)
+	rec := httptest.NewRecorder()
+	application.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 
-	if ctx.Response.StatusCode() != http.StatusOK {
-		t.Errorf("expected 200 OK, got: %d", ctx.Response.StatusCode())
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK, got: %d", rec.Code)
 	}
-	if !strings.Contains(string(ctx.Response.Body()), "healthy") {
-		t.Errorf("expected body to contain 'healthy', got: %s", string(ctx.Response.Body()))
+	if !strings.Contains(rec.Body.String(), "healthy") {
+		t.Errorf("expected body to contain 'healthy', got: %s", rec.Body.String())
 	}
 }
 
 func TestUsersEndpoint(t *testing.T) {
 	application := setupTestApp()
-	var ctx fasthttp.RequestCtx
-	ctx.Request.Header.SetMethod(http.MethodGet)
-	ctx.Request.SetRequestURI("/users")
-	application.Router().ServeFastHTTP(&ctx)
+	rec := httptest.NewRecorder()
+	application.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/users", nil))
 
-	if ctx.Response.StatusCode() != http.StatusOK {
-		t.Errorf("expected 200 OK, got: %d", ctx.Response.StatusCode())
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK, got: %d", rec.Code)
 	}
-	if !strings.Contains(string(ctx.Response.Body()), "users") {
-		t.Errorf("expected body to contain 'users', got: %s", string(ctx.Response.Body()))
+	if !strings.Contains(rec.Body.String(), "users") {
+		t.Errorf("expected body to contain 'users', got: %s", rec.Body.String())
 	}
 }
 `
@@ -713,7 +591,6 @@ func TestUsersEndpoint(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(targetDir, "main_test.go"), testGoBytes, 0644)
 			}
 
-			// 13. Initial Feature/Layered Scaffolding
 			if selectedStructure == "feature" {
 				userDir := filepath.Join(targetDir, "internal", "modules", "users")
 				_ = os.MkdirAll(userDir, 0755)
@@ -891,10 +768,9 @@ import (
 func RegisterRoutes(r router.Router[core.HandlerFunc], service *Service) {
 	ctrl := NewController(service)
 
-	r.Route("/users", func(g router.Router[core.HandlerFunc]) {
-		g.Get("/", ctrl.Index)
-		g.Post("/", ctrl.Create)
-		g.Get("/{id}", ctrl.Show)
+	r.Prefix("/users", func(g router.Router[core.HandlerFunc]) {
+		g.Handle("/", router.Methods(router.MethodHandlers{Get: ctrl.Index, Post: ctrl.Create}))
+		g.Handle("/{id}", router.Methods(router.MethodHandlers{Get: ctrl.Show}))
 	})
 }
 `, nil)
@@ -946,10 +822,10 @@ func (ctrl *UsersController) Create(c *core.Context) error {
 				_ = os.WriteFile(filepath.Join(ctrlDir, "users_controller.go"), ctrlCode, 0644)
 			}
 
-			// 13. Write db/migrations/20260819000000_create_users_table.go
-			migDir := filepath.Join(targetDir, "db", "migrations")
-			_ = os.MkdirAll(migDir, 0755)
-			migGoTmpl := `package migrations
+			if selectedDB != "none" && selectedDB != "" {
+				migDir := filepath.Join(targetDir, "db", "migrations")
+				_ = os.MkdirAll(migDir, 0755)
+				migGoTmpl := `package migrations
 
 import (
 	"context"
@@ -976,14 +852,12 @@ func init() {
 	})
 }
 `
-			migGoBytes, _ := eng.RenderGo(migGoTmpl, nil)
-			_ = os.WriteFile(filepath.Join(migDir, "20260819000000_create_users_table.go"), migGoBytes, 0644)
+				migGoBytes, _ := eng.RenderGo(migGoTmpl, nil)
+				_ = os.WriteFile(filepath.Join(migDir, "20260819000000_create_users_table.go"), migGoBytes, 0644)
 
-			// 14. Write cmd/migrate/main.go if database is configured
-			if selectedDB != "none" && selectedDB != "" {
 				migCmdDir := filepath.Join(targetDir, "cmd", "migrate")
 				_ = os.MkdirAll(migCmdDir, 0755)
-				migCmdTmpl := `package main
+				migCmdTmpl := fmt.Sprintf(`package main
 
 import (
 	"context"
@@ -993,45 +867,58 @@ import (
 	"{{.Module}}/config"
 	_ "{{.Module}}/db/migrations"
 
-	"github.com/ishubhamsingh2e/bourbon/framework/database/migrator"
+%s	"github.com/ishubhamsingh2e/bourbon/framework/database/migrator"
 )
 
 func main() {
 	cfg := config.Load()
-	driver := cfg.DBDriver()
-	if driver == nil {
-		log.Fatal("migrator: no database driver configured in config.Settings")
-	}
-
-	db, err := driver.Open()
+	%s
 	if err != nil {
-		log.Fatalf("migrator: failed opening database: %v", err)
+		log.Fatalf("migrator: open database failed: %%v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	if err := migrator.RunGoCLI(context.Background(), db, nil, os.Stdout, os.Args[1:]...); err != nil {
 		log.Fatal(err)
 	}
 }
-`
+`, dbImport, dbOpenMig)
 				migCode, _ := eng.RenderGo(migCmdTmpl, map[string]string{"Module": module})
 				_ = os.WriteFile(filepath.Join(migCmdDir, "main.go"), migCode, 0644)
 			}
 
-			// 15. Optional Go workspace (go.work)
 			if workspace {
 				if _, wErr := ensureGoWorkspace(targetDir, "."); wErr != nil {
 					return wErr
 				}
 			}
 
-			// 16. Run go mod tidy in target directory
 			tidyCmd := exec.Command("go", "mod", "tidy")
 			tidyCmd.Dir = targetDir
-			_ = tidyCmd.Run()
+			if tidyErr := tidyCmd.Run(); tidyErr != nil {
+				if root := os.Getenv("BOURBON_ROOT"); root != "" {
+					if absRoot, err := filepath.Abs(root); err == nil {
+						modPaths := []string{
+							filepath.Join(absRoot, "framework", "go.mod"),
+							filepath.Join(absRoot, "adapters", "stdlib", "go.mod"),
+						}
+						seedLocalGoSum(targetDir, filepath.Join(absRoot, "framework", "go.sum"))
+						seedLocalGoSum(targetDir, filepath.Join(absRoot, "adapters", "stdlib", "go.sum"))
+						if selectedDB == "sqlite" || selectedDB == "postgres" || selectedDB == "mysql" {
+							seedLocalGoSum(targetDir, filepath.Join(absRoot, "adapters", selectedDB, "go.sum"))
+							modPaths = append(modPaths, filepath.Join(absRoot, "adapters", selectedDB, "go.mod"))
+						}
+						seedLocalGoModIndirects(targetDir, modPaths...)
+					}
+				}
+			}
 
 			cmd.Printf("Created Bourbon project '%s' (%s profile, %s structure) in ./%s\n", projectName, selectedProfile, selectedStructure, targetDir)
-			cmd.Printf("To get started:\n  cd %s\n  bourbon db migrate\n  bourbon app dev\n", targetDir)
+			if selectedDB != "none" && selectedDB != "" {
+				cmd.Printf("To get started:\n  cd %s\n  bourbon db migrate\n  bourbon app dev\n", targetDir)
+			} else {
+				cmd.Printf("To get started:\n  cd %s\n  bourbon app dev\n", targetDir)
+			}
 			return nil
 		},
 	}

@@ -32,7 +32,6 @@ func NewRootCmd() *cobra.Command {
 		&cobra.Group{ID: "shortcuts", Title: "Shortcuts:"},
 	)
 
-	// Canonical grouped hierarchy
 	rootCmd.AddCommand(
 		newProjectCmd(),
 		newAppCmd(),
@@ -41,14 +40,12 @@ func NewRootCmd() *cobra.Command {
 		newSystemCmd(),
 	)
 
-	// Ergonomic top-level shortcuts delegating to the canonical command factories
 	withGroup := func(c *cobra.Command, groupID string) *cobra.Command {
 		c.GroupID = groupID
 		return c
 	}
 	rootCmd.AddCommand(
 		withGroup(newNewCmd(), "shortcuts"),
-		withGroup(newInitCmd(), "shortcuts"),
 		withGroup(newDevCmd(), "shortcuts"),
 		withGroup(newBuildCmd(), "shortcuts"),
 		withGroup(newTestCmd(), "shortcuts"),

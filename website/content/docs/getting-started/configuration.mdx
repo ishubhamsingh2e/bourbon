@@ -17,9 +17,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/ishubhamsingh2e/bourbon/adapters/sqlite"
 	"github.com/ishubhamsingh2e/bourbon/framework/config"
-	"github.com/ishubhamsingh2e/bourbon/framework/database"
 )
 
 type Settings struct {
@@ -28,6 +26,7 @@ type Settings struct {
 	Host        string `env:"HOST,default=0.0.0.0"`
 	Port        int    `env:"PORT,default=8080"`
 	DatabaseURL string `env:"DATABASE_URL,default=file:storage.db?cache=shared&mode=rwc"`
+	StorageDir  string `env:"STORAGE_DIR,default=storage/uploads"`
 	JWTSecret   string `env:"JWT_SECRET,required"`
 }
 
@@ -43,10 +42,12 @@ func (s *Settings) Addr() string {
 	return fmt.Sprintf("%s:%d", s.Host, s.Port)
 }
 
-func (s *Settings) DBDriver() database.Driver {
-	return sqlite.Config{DSN: s.DatabaseURL}
+func (s *Settings) IsDev() bool {
+	return s.Environment == "development"
 }
 ```
+
+Keep `config/settings.go` as **pure configuration data**; construct every concrete adapter explicitly by name in `internal/platform/container.go` using `core.Closers` and `core.OpenTracked` (see [Lifecycle & DI](/docs/core/lifecycle-and-di)).
 
 ### Supported Field Types & Precedence
 
@@ -62,7 +63,7 @@ Supported field types: `string`, `bool` (`true`/`false`/`1`/`0`), signed/unsigne
 
 | Profile | Intended Workload | Default Scaffolding Emphasis |
 | --- | --- | --- |
-| `api` | JSON REST microservices | Validation, OpenAPI 3.0 spec, Bearer token guards |
+| `api` | JSON REST microservices | Validation, OpenAPI 3.1 spec, Bearer token guards |
 | `fullstack` | SSR UI + JSON APIs | `html/template` renderer, sessions/CSRF, SQL migrations |
 | `web` | Server-rendered web apps | Embedded templates & static assets, session cookies |
 | `worker` | Background consumers & schedulers | `jobs.Worker` + `sqlqueue`, `schedule.Cron`, `/healthz` |

@@ -50,7 +50,6 @@ type Column struct {
 	unique        bool
 	hasDefault    bool
 	defaultVal    any
-	rawDefault    string
 	refTable      string
 	refCol        string
 	onDelete      string
@@ -163,12 +162,6 @@ func Alter(ctx context.Context, table string, fn func(*Blueprint)) error {
 	d := ResolveDialect(ctx)
 	stmts := AlterSQL(d, table, fn)
 	return execStatements(ctx, stmts)
-}
-
-// Drop executes DROP TABLE against ctx's DB/Tx.
-func Drop(ctx context.Context, table string) error {
-	d := ResolveDialect(ctx)
-	return execStatements(ctx, []string{DropSQL(d, table, false)})
 }
 
 // DropIfExists executes DROP TABLE IF EXISTS against ctx's DB/Tx.

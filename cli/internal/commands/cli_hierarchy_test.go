@@ -15,7 +15,7 @@ func TestUniformGroupHelpAndCompletions(t *testing.T) {
 	_ = os.Chdir(tempDir)
 	defer os.Chdir(oldWd)
 
-	_ = os.WriteFile("go.mod", []byte("module compapp\n\ngo 1.25.0\n"), 0644)
+	_ = os.WriteFile("go.mod", []byte("module compapp\n\ngo 1.26.0\n"), 0644)
 	_ = os.MkdirAll(filepath.Join("internal", "modules", "orders"), 0755)
 	_ = os.MkdirAll(filepath.Join("internal", "modules", "payments"), 0755)
 
@@ -24,7 +24,7 @@ func TestUniformGroupHelpAndCompletions(t *testing.T) {
 		contains string
 	}{
 		{[]string{"db"}, "makemigrations"},
-		{[]string{"project"}, "init"},
+		{[]string{"project"}, "new"},
 		{[]string{"app"}, "dev"},
 		{[]string{"make"}, "controller"},
 		{[]string{"system"}, "completion"},
@@ -57,7 +57,10 @@ func TestDBHierarchyLifecycle(t *testing.T) {
 	_ = os.Chdir(tempDir)
 	defer os.Chdir(oldWd)
 
-	_ = os.WriteFile("go.mod", []byte("module dbapp\n\ngo 1.25.0\n\nrequire (\n\tgithub.com/ishubhamsingh2e/bourbon/framework v0.0.1\n\tgithub.com/ishubhamsingh2e/bourbon/adapters/sqlite v0.0.1\n)\n\nreplace github.com/ishubhamsingh2e/bourbon/framework => "+filepath.Join(bourbonRoot, "framework")+"\nreplace github.com/ishubhamsingh2e/bourbon/adapters/sqlite => "+filepath.Join(bourbonRoot, "adapters", "sqlite")+"\n"), 0644)
+	_ = os.WriteFile("go.mod", []byte("module dbapp\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/ishubhamsingh2e/bourbon/framework v0.0.1\n\tgithub.com/ishubhamsingh2e/bourbon/adapters/sqlite v0.0.1\n)\n\nreplace github.com/ishubhamsingh2e/bourbon/framework => "+filepath.Join(bourbonRoot, "framework")+"\nreplace github.com/ishubhamsingh2e/bourbon/adapters/sqlite => "+filepath.Join(bourbonRoot, "adapters", "sqlite")+"\n"), 0644)
+	seedLocalGoSum(tempDir, filepath.Join(bourbonRoot, "framework", "go.sum"))
+	seedLocalGoSum(tempDir, filepath.Join(bourbonRoot, "adapters", "sqlite", "go.sum"))
+	seedLocalGoModIndirects(tempDir, filepath.Join(bourbonRoot, "framework", "go.mod"), filepath.Join(bourbonRoot, "adapters", "sqlite", "go.mod"))
 	dbFile := filepath.Join(tempDir, "test.db")
 	t.Setenv("DATABASE_URL", "sqlite://"+dbFile)
 

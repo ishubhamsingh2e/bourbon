@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"ecommerce/internal/platform"
-
 	"github.com/ishubhamsingh2e/bourbon/framework/auth"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 	"github.com/ishubhamsingh2e/bourbon/framework/database"
@@ -23,13 +21,13 @@ type CartLine struct {
 
 // OrderHandler manages the session cart, transactional checkout, and order history.
 type OrderHandler struct {
-	plat    *platform.Container
 	catalog *CatalogHandler
+	auth    *Auth
 }
 
 // NewOrderHandler constructs an OrderHandler.
-func NewOrderHandler(plat *platform.Container, catalog *CatalogHandler) *OrderHandler {
-	return &OrderHandler{plat: plat, catalog: catalog}
+func NewOrderHandler(catalog *CatalogHandler, auth *Auth) *OrderHandler {
+	return &OrderHandler{catalog: catalog, auth: auth}
 }
 
 // ViewCart renders active session cart lines and checkout button.
@@ -39,7 +37,7 @@ func (h *OrderHandler) ViewCart(c *core.Context) error {
 	if err != nil {
 		return err
 	}
-	data := baseViewData(c, h.plat, "Your Cart - Bourbon Shop")
+	data := baseViewData(c, h.auth, "Your Cart - Bourbon Shop")
 	data["Lines"] = lines
 	data["Total"] = fmt.Sprintf("$%.2f", float64(totalCents)/100.0)
 	return c.View(http.StatusOK, "cart/index.html", data)
@@ -81,7 +79,8 @@ func (h *OrderHandler) Checkout(c *core.Context) error {
 	}
 
 	var touchedProducts []string
-	err := database.InTx(c.Context(), h.plat.DB, func(txCtx context.Context) error {
+	db := database.DBFromContext(c.Context())
+	err := database.InTx(c.Context(), db, func(txCtx context.Context) error {
 		now := time.Now().UTC()
 		orderID := newID()
 		totalCents := 0
@@ -140,7 +139,7 @@ func (h *OrderHandler) Checkout(c *core.Context) error {
 	})
 	if err != nil {
 		lines, totalCents, _ := h.hydrateCart(c.Context(), cart)
-		data := baseViewData(c, h.plat, "Your Cart - Bourbon Shop")
+		data := baseViewData(c, h.auth, "Your Cart - Bourbon Shop")
 		data["Lines"] = lines
 		data["Total"] = fmt.Sprintf("$%.2f", float64(totalCents)/100.0)
 		data["Error"] = err.Error()
@@ -166,7 +165,7 @@ func (h *OrderHandler) OrdersPage(c *core.Context) error {
 		return err
 	}
 
-	data := baseViewData(c, h.plat, "My Orders - Bourbon Shop")
+	data := baseViewData(c, h.auth, "My Orders - Bourbon Shop")
 	data["Orders"] = orders
 	return c.View(http.StatusOK, "orders/index.html", data)
 }

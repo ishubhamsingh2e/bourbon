@@ -1,6 +1,6 @@
 module bourbon-bench
 
-go 1.25.0
+go 1.26.0
 
 require github.com/ishubhamsingh2e/bourbon/framework v0.0.1
 

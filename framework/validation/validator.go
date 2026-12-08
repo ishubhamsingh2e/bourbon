@@ -2,8 +2,8 @@ package validation
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
+	"sync"
 )
 
 // Rule defines a single field validation constraint.
@@ -70,40 +70,56 @@ func (v *SchemaValidator) Validate(target any) error {
 		return v.ValidateMap(context.Background(), nil)
 	}
 
-	// If already a map
 	if m, ok := target.(map[string]any); ok {
 		return v.ValidateMap(context.Background(), m)
 	}
 
-	// Convert struct or pointer to map via JSON or reflection
 	data := structToMap(target)
 	return v.ValidateMap(context.Background(), data)
 }
 
-func structToMap(target any) map[string]any {
-	res := make(map[string]any)
-	if raw, err := json.Marshal(target); err == nil {
-		_ = json.Unmarshal(raw, &res)
-	}
+type cachedFieldInfo struct {
+	index int
+	name  string
+}
 
-	val := reflect.ValueOf(target)
-	if val.Kind() == reflect.Ptr {
-		val = val.Elem()
-	}
-	if val.Kind() != reflect.Struct {
-		return res
-	}
+var structFieldCache sync.Map // map[reflect.Type][]cachedFieldInfo
 
-	typ := val.Type()
+func cachedStructFields(typ reflect.Type) []cachedFieldInfo {
+	if cached, ok := structFieldCache.Load(typ); ok {
+		return cached.([]cachedFieldInfo)
+	}
+	fields := make([]cachedFieldInfo, 0, typ.NumField())
 	for i := 0; i < typ.NumField(); i++ {
 		field := typ.Field(i)
 		if !field.IsExported() {
 			continue
 		}
-		name := resolvedFieldName(field)
-		if _, exists := res[name]; !exists {
-			res[name] = val.Field(i).Interface()
+		fields = append(fields, cachedFieldInfo{
+			index: i,
+			name:  resolvedFieldName(field),
+		})
+	}
+	actual, _ := structFieldCache.LoadOrStore(typ, fields)
+	return actual.([]cachedFieldInfo)
+}
+
+func structToMap(target any) map[string]any {
+	val := reflect.ValueOf(target)
+	if val.Kind() == reflect.Ptr {
+		if val.IsNil() {
+			return map[string]any{}
 		}
+		val = val.Elem()
+	}
+	if val.Kind() != reflect.Struct {
+		return map[string]any{}
+	}
+
+	fields := cachedStructFields(val.Type())
+	res := make(map[string]any, len(fields))
+	for _, f := range fields {
+		res[f.name] = val.Field(f.index).Interface()
 	}
 	return res
 }

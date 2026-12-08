@@ -32,11 +32,6 @@ func (p Permission) Implies(target Permission) bool {
 // PermissionMatcher evaluates whether a granted permission satisfies a required permission.
 type PermissionMatcher func(granted, required Permission) bool
 
-// DefaultPermissionMatcher delegates to Permission.Implies.
-func DefaultPermissionMatcher(granted, required Permission) bool {
-	return granted.Implies(required)
-}
-
 // Role groups permissions under a named identifier (static in code or dynamic in DB).
 type Role struct {
 	Name        string
@@ -66,7 +61,7 @@ type RBACAuthorizer struct {
 func NewAuthorizer(opts ...AuthorizerOption) *RBACAuthorizer {
 	a := &RBACAuthorizer{
 		static:  make(map[string]Role),
-		matcher: DefaultPermissionMatcher,
+		matcher: func(granted, required Permission) bool { return granted.Implies(required) },
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -85,15 +80,6 @@ func WithStaticRole(role Role) AuthorizerOption {
 		cp := role
 		cp.Permissions = slices.Clone(role.Permissions)
 		a.static[role.TenantID+"\x00"+role.Name] = cp
-	}
-}
-
-// WithStaticRoles registers a slice of static role definitions.
-func WithStaticRoles(roles ...Role) AuthorizerOption {
-	return func(a *RBACAuthorizer) {
-		for _, r := range roles {
-			WithStaticRole(r)(a)
-		}
 	}
 }
 

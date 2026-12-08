@@ -94,11 +94,6 @@ type Worker struct {
 	wg          sync.WaitGroup
 }
 
-// NewWorker constructs a fault-tolerant Worker pool for processing queued jobs.
-func NewWorker(q Queue, concurrency int, queues ...string) *Worker {
-	return NewWorkerWithOptions(q, concurrency, queues)
-}
-
 // NewWorkerWithOptions constructs a fault-tolerant Worker pool with functional WorkerOptions.
 func NewWorkerWithOptions(q Queue, concurrency int, queues []string, opts ...WorkerOption) *Worker {
 	if concurrency <= 0 {
@@ -172,17 +167,7 @@ func (w *Worker) runWorkerLoop(claimCtx, execCtx context.Context) {
 
 		delivery, err := w.queue.Claim(claimCtx, w.workerID, w.queues...)
 		if err != nil {
-			if errors.Is(err, ErrQueueEmpty) {
-				timer := time.NewTimer(w.pollInterval)
-				select {
-				case <-claimCtx.Done():
-					timer.Stop()
-					return
-				case <-timer.C:
-				}
-				continue
-			}
-			if claimCtx.Err() != nil {
+			if !errors.Is(err, ErrQueueEmpty) && claimCtx.Err() != nil {
 				return
 			}
 			timer := time.NewTimer(w.pollInterval)
@@ -321,13 +306,6 @@ func (w *Worker) Shutdown(ctx context.Context) error {
 	w.mu.Unlock()
 
 	return w.waitDrain(ctx)
-}
-
-// Stop gracefully stops claiming new jobs and waits up to DrainTimeout for active jobs.
-func (w *Worker) Stop() error {
-	ctx, cancel := context.WithTimeout(context.Background(), w.drainTimeout)
-	defer cancel()
-	return w.Shutdown(ctx)
 }
 
 func (w *Worker) waitDrain(ctx context.Context) error {

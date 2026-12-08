@@ -70,3 +70,6 @@ if err := migrator.NewGoRunner(db, nil, migrations.All()...).Migrate(ctx); err !
 	log.Fatalf("migration failed: %v", err)
 }
 ```
+
+> [!NOTE]
+> `Migrator` and `GoRunner` acquire dialect-appropriate advisory locks (`pg_advisory_lock` on PostgreSQL, `GET_LOCK` on MySQL), split SQL statements safely across quoted strings, comments, and PL/pgSQL `$$...$$` dollar blocks, and record `_bourbon_migrations` entries inside the same transaction as `Up`/`Down`.

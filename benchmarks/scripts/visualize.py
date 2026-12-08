@@ -18,6 +18,7 @@ from PIL import Image
 
 ORDERED_FRAMEWORKS = [
     "bourbon",
+    "bourbon-fasthttp",
     "gin",
     "fiber",
     "axum",
@@ -30,6 +31,7 @@ ORDERED_FRAMEWORKS = [
 ]
 PALETTE = {
     "bourbon": "#D97706",
+    "bourbon-fasthttp": "#F59E0B",
     "gin": "#0EA5E9",
     "fiber": "#14B8A6",
     "axum": "#1E293B",

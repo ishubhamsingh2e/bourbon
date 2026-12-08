@@ -2,9 +2,9 @@ package bourbon
 
 import (
 	"net/http"
-	"strings"
 	"time"
 
+	"github.com/ishubhamsingh2e/bourbon/framework/auth/transport/internal"
 	"github.com/ishubhamsingh2e/bourbon/framework/core"
 )
 
@@ -33,19 +33,9 @@ func DefaultCookieConfig(name ...string) CookieConfig {
 
 // SetHostCookie writes a hardened session cookie via core.Context.SetCookie.
 func SetHostCookie(c *core.Context, value string, cfg CookieConfig) {
-	if cfg.Name == "" {
-		cfg.Name = "__Host-bourbon_session"
-	}
-	path := cfg.Path
-	if path == "" || strings.HasPrefix(cfg.Name, "__Host-") {
-		path = "/"
-	}
-	sameSite := cfg.SameSite
-	if sameSite == 0 {
-		sameSite = http.SameSiteLaxMode
-	}
+	name, path, sameSite := internal.NormalizeCookie(cfg.Name, cfg.Path, cfg.SameSite)
 	c.SetCookie(core.Cookie{
-		Name:     cfg.Name,
+		Name:     name,
 		Value:    value,
 		Path:     path,
 		MaxAge:   int(cfg.MaxAge.Seconds()),
@@ -57,15 +47,9 @@ func SetHostCookie(c *core.Context, value string, cfg CookieConfig) {
 
 // ClearHostCookie expires the named cookie immediately.
 func ClearHostCookie(c *core.Context, cfg CookieConfig) {
-	if cfg.Name == "" {
-		cfg.Name = "__Host-bourbon_session"
-	}
-	path := cfg.Path
-	if path == "" || strings.HasPrefix(cfg.Name, "__Host-") {
-		path = "/"
-	}
+	name, path, _ := internal.NormalizeCookie(cfg.Name, cfg.Path, cfg.SameSite)
 	c.SetCookie(core.Cookie{
-		Name:     cfg.Name,
+		Name:     name,
 		Value:    "",
 		Path:     path,
 		MaxAge:   -1,

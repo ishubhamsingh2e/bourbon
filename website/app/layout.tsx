@@ -1,5 +1,5 @@
-import '@fontsource-variable/geist';
-import '@fontsource-variable/geist-mono';
+import '@fontsource-variable/inter';
+import '@fontsource-variable/jetbrains-mono';
 import './global.css';
 
 import type { Metadata } from 'next';
@@ -9,11 +9,11 @@ import { withBasePath } from '@/lib/base-path';
 
 export const metadata: Metadata = {
   title: {
-    default: 'Bourbon — High-Performance, Small-Footprint Go Web Framework',
+    default: 'Bourbon — Explicit Go. Zero Magic.',
     template: '%s | Bourbon',
   },
   description:
-    'High flexibility, fast iteration, high performance (26.7k RPS), and a small footprint (8.1 MB RAM) for Go 1.26+.',
+    'A contracts-first Go framework where every router, driver, and middleware is visible, swappable, and 8.0 MB at rest (25.8k RPS on fasthttp).',
   icons: {
     icon: [
       { url: withBasePath('/brand/bourbon-logo.svg'), type: 'image/svg+xml' },
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className="font-sans">
       <head>
         <meta name="color-scheme" content="light dark" />
       </head>

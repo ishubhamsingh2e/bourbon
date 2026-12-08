@@ -10,7 +10,7 @@ import (
 
 func BenchmarkRouterStaticMatching(b *testing.B) {
 	r := router.NewHTTP()
-	r.Get("/healthz", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/healthz", func(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
@@ -27,7 +27,7 @@ func BenchmarkRouterStaticMatching(b *testing.B) {
 
 func BenchmarkRouterParametricMatching(b *testing.B) {
 	r := router.NewHTTP()
-	r.Get("/users/{id}", func(w http.ResponseWriter, req *http.Request) {
+	r.Handle("/users/{id}", func(w http.ResponseWriter, req *http.Request) {
 		id := router.URLParam(req, "id")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(id))
@@ -45,9 +45,9 @@ func BenchmarkRouterParametricMatching(b *testing.B) {
 
 func BenchmarkRouterGroupMatching(b *testing.B) {
 	r := router.NewHTTP()
-	r.Route("/api/v1", func(api router.Router[http.HandlerFunc]) {
-		api.Route("/organizations", func(orgs router.Router[http.HandlerFunc]) {
-			orgs.Get("/members/{memberId}", func(w http.ResponseWriter, req *http.Request) {
+	r.Prefix("/api/v1", func(api router.Router[http.HandlerFunc]) {
+		api.Prefix("/organizations", func(orgs router.Router[http.HandlerFunc]) {
+			orgs.Handle("/members/{memberId}", func(w http.ResponseWriter, req *http.Request) {
 				memberID := router.URLParam(req, "memberId")
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte(memberID))
