@@ -9,6 +9,11 @@ use (
 	./adapters/mysql
 	./adapters/jwt
 	./adapters/fasthttp
+	./adapters/redis
+	./adapters/s3
+	./adapters/zap
+	./adapters/zerolog
+	./adapters/resend
 	./examples/todo
 	./examples/ecommerce
 	./examples/chat

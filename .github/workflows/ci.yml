@@ -42,7 +42,7 @@ jobs:
     - name: Vet and Test Workspace Modules
       shell: bash
       run: |
-        for mod in cli adapters/sqlite adapters/postgres adapters/mysql adapters/jwt examples/todo examples/ecommerce examples/chat; do
+        for mod in cli adapters/sqlite adapters/postgres adapters/mysql adapters/jwt adapters/redis adapters/s3 adapters/zap adapters/zerolog adapters/resend examples/todo examples/ecommerce examples/chat; do
           echo "::group::Testing $mod"
           (cd "$mod" && go vet ./... && go test -v -race ./...)
           echo "::endgroup::"

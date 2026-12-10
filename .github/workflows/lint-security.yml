@@ -20,6 +20,11 @@ jobs:
           - adapters/postgres
           - adapters/mysql
           - adapters/jwt
+          - adapters/redis
+          - adapters/s3
+          - adapters/zap
+          - adapters/zerolog
+          - adapters/resend
           - examples/todo
           - examples/ecommerce
           - examples/chat
@@ -58,7 +63,7 @@ jobs:
       - name: Run govulncheck across workspace modules
         shell: bash
         run: |
-          for mod in framework cli adapters/sqlite adapters/postgres adapters/mysql adapters/jwt examples/todo examples/ecommerce examples/chat; do
+          for mod in framework cli adapters/sqlite adapters/postgres adapters/mysql adapters/jwt adapters/redis adapters/s3 adapters/zap adapters/zerolog adapters/resend examples/todo examples/ecommerce examples/chat; do
             echo "::group::Checking $mod"
             (cd "$mod" && govulncheck ./...)
             echo "::endgroup::"
