@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/georgysavva/scany/v2/sqlscan"
 	"github.com/ishubhamsingh2e/bourbon/framework/database"
 	"github.com/ishubhamsingh2e/bourbon/framework/database/dialect"
 	"github.com/ishubhamsingh2e/bourbon/framework/model"
@@ -858,7 +857,7 @@ func eagerLoadSlice(ctx context.Context, q database.Queryer, d dialect.Dialect, 
 		}
 
 		slicePtr := reflect.New(reflect.SliceOf(rel.ElemType))
-		if scanErr := sqlscan.ScanAll(slicePtr.Interface(), rows); scanErr != nil {
+		if scanErr := database.ScanAll(slicePtr.Interface(), rows); scanErr != nil {
 			return scanErr
 		}
 
@@ -1113,7 +1112,7 @@ func eagerLoadManyToManySlice(ctx context.Context, q database.Queryer, d dialect
 	}
 
 	slicePtr := reflect.New(reflect.SliceOf(rel.ElemType))
-	if scanErr := sqlscan.ScanAll(slicePtr.Interface(), rows); scanErr != nil {
+	if scanErr := database.ScanAll(slicePtr.Interface(), rows); scanErr != nil {
 		return reflect.Value{}, scanErr
 	}
 

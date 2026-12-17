@@ -8,8 +8,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-
-	"github.com/georgysavva/scany/v2/sqlscan"
 )
 
 // Queryer defines operations for executing SQL read queries.
@@ -91,19 +89,6 @@ func In(query string, args ...any) (string, []any, error) {
 	return outQuery.String(), outArgs, nil
 }
 
-type queryAdapter struct {
-	q Queryer
-}
-
-func (a *queryAdapter) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if qc, ok := a.q.(interface {
-		QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	}); ok {
-		return qc.QueryContext(ctx, query, args...)
-	}
-	return a.q.Query(ctx, query, args...)
-}
-
 func resolveTxOr[T any](ctx context.Context, target T) T {
 	if _, isDB := any(target).(DB); isDB {
 		if tx := TxFromContext(ctx); tx != nil {
@@ -123,13 +108,6 @@ func resolveExecer(ctx context.Context, e Execer) Execer {
 	return resolveTxOr(ctx, e)
 }
 
-func toSQLScanQuerier(q Queryer) sqlscan.Querier {
-	if qc, ok := q.(sqlscan.Querier); ok {
-		return qc
-	}
-	return &queryAdapter{q: q}
-}
-
 // QueryAll executes a raw SQL query with safe parameter bindings and scans the resulting rows into a slice of type T.
 func QueryAll[T any](ctx context.Context, q Queryer, query string, args ...any) ([]T, error) {
 	if q == nil {
@@ -142,9 +120,13 @@ func QueryAll[T any](ctx context.Context, q Queryer, query string, args ...any) 
 		return nil, fmt.Errorf("database: query error: %w", err)
 	}
 
+	rows, err := q.Query(ctx, normQuery, normArgs...)
+	if err != nil {
+		return nil, err
+	}
+
 	var results []T
-	querier := toSQLScanQuerier(q)
-	if err := sqlscan.Select(ctx, querier, &results, normQuery, normArgs...); err != nil {
+	if err := ScanAll(&results, rows); err != nil {
 		return nil, err
 	}
 
@@ -166,10 +148,14 @@ func QueryOne[T any](ctx context.Context, q Queryer, query string, args ...any) 
 		return nil, fmt.Errorf("database: query error: %w", err)
 	}
 
+	rows, err := q.Query(ctx, normQuery, normArgs...)
+	if err != nil {
+		return nil, err
+	}
+
 	var result T
-	querier := toSQLScanQuerier(q)
-	if err := sqlscan.Get(ctx, querier, &result, normQuery, normArgs...); err != nil {
-		if sqlscan.NotFound(err) || errors.Is(err, sql.ErrNoRows) {
+	if err := ScanOne(&result, rows); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
@@ -196,7 +182,7 @@ func Stream[T any](ctx context.Context, q Queryer, query string, fn func(T) erro
 	}
 	defer func() { _ = rows.Close() }()
 
-	scanner := sqlscan.NewRowScanner(rows)
+	scanner := NewRowScanner(rows)
 	for rows.Next() {
 		var item T
 		if err := scanner.Scan(&item); err != nil {
@@ -304,9 +290,12 @@ func (r *RawQuery) ScanOne(ctx context.Context, dst any) error {
 		return errors.New("database: queryer not available on raw query")
 	}
 
-	querier := toSQLScanQuerier(resolveQueryer(ctx, r.q))
-	if err := sqlscan.Get(ctx, querier, dst, r.query, r.args...); err != nil {
-		if sqlscan.NotFound(err) || errors.Is(err, sql.ErrNoRows) {
+	rows, err := resolveQueryer(ctx, r.q).Query(ctx, r.query, r.args...)
+	if err != nil {
+		return err
+	}
+	if err := ScanOne(dst, rows); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
@@ -323,8 +312,11 @@ func (r *RawQuery) ScanAll(ctx context.Context, dst any) error {
 		return errors.New("database: queryer not available on raw query")
 	}
 
-	querier := toSQLScanQuerier(resolveQueryer(ctx, r.q))
-	return sqlscan.Select(ctx, querier, dst, r.query, r.args...)
+	rows, err := resolveQueryer(ctx, r.q).Query(ctx, r.query, r.args...)
+	if err != nil {
+		return err
+	}
+	return ScanAll(dst, rows)
 }
 
 // Exec executes the raw query as a write statement.
